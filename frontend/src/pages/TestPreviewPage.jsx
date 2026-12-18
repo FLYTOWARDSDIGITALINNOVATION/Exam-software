@@ -121,6 +121,11 @@ const TestPreviewPage = () => {
                                         {q.question.startsWith('Question') ? `Select answer for Question ${qIdx + 1}` : q.question}
                                     </h4>
                                 </div>
+                                {q.description ? (
+                                    <p className="mb-6 text-sm text-slate-600 whitespace-pre-line bg-slate-50 border border-slate-100 rounded-2xl px-4 py-3">
+                                        {q.description}
+                                    </p>
+                                ) : null}
 
                                 {q.filename && (
                                     <div className="mb-6 rounded-2xl overflow-hidden border border-slate-100 bg-slate-50">

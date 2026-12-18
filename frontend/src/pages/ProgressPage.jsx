@@ -3,8 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
   TrendingUp, Target, Award, BookOpen,
-  AlertCircle, Lightbulb,
-  Activity, ArrowRight
+  AlertCircle, Lightbulb, Activity, ArrowRight
 } from 'lucide-react';
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid,
@@ -12,6 +11,12 @@ import {
   PolarGrid, PolarAngleAxis
 } from 'recharts';
 import DashboardLayout from '../components/Layout/DashboardLayout';
+
+const formatScore = (score) => {
+    const n = Number(score);
+    if (!isFinite(n)) return '0';
+    return parseFloat(n.toFixed(2)).toString();
+};
 
 const ProgressPage = () => {
   const navigate = useNavigate();
@@ -95,7 +100,7 @@ const ProgressPage = () => {
 
         {/* Header Section */}
         <div className="max-w-6xl mx-auto mb-10">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
             <div className="text-left">
               <h1 className="text-2xl md:text-3xl font-serif font-bold text-slate-800">Learning Analytics</h1>
               <p className="text-blue-900 text-[10px] md:text-sm font-bold tracking-widest uppercase">Performance Intel</p>
@@ -106,9 +111,17 @@ const ProgressPage = () => {
         <div className="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-3 gap-8">
 
           {/* Metric Cards */}
-          <div className="lg:col-span-3 grid grid-cols-1 md:grid-cols-4 gap-6">
-            <StatCard icon={<Activity size={20} />} label="Average Score" value={`${data.stats.avgScore}%`} color="blue" />
-            <StatCard icon={<TrendingUp size={20} />} label="Improvement" value={`${data.stats.improvement > 0 ? '+' : ''}${data.stats.improvement}%`} color="green" sub="vs last test" />
+          <div className="lg:col-span-3 grid grid-cols-1 md:grid-cols-3 xl:grid-cols-6 gap-6">
+            <StatCard icon={<BookOpen size={20} />} label="Starting Score" value={`${formatScore(data.stats.startingScore)}%`} color="blue" sub="first assessment" />
+            <StatCard icon={<Target size={20} />} label="Latest Score" value={`${formatScore(data.stats.latestScore)}%`} color="teal" sub="most recent assessment" />
+            <StatCard
+              icon={<TrendingUp size={20} />}
+              label="Progress Since Start"
+              value={`${data.stats.improvement > 0 ? '+' : ''}${formatScore(data.stats.improvement)} pp`}
+              color={data.stats.improvement >= 0 ? 'green' : 'orange'}
+              sub="percentage points"
+            />
+            <StatCard icon={<Activity size={20} />} label="Average Score" value={`${formatScore(data.stats.avgScore)}%`} color="blue" />
             <StatCard icon={<BookOpen size={20} />} label="Tests Taken" value={data.stats.totalTests} color="orange" />
             <StatCard icon={<Award size={20} />} label="Rank Status" value={data.stats.rank} color="teal" />
           </div>
@@ -124,7 +137,10 @@ const ProgressPage = () => {
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
                   <XAxis dataKey="date" axisLine={false} tickLine={false} tick={{ fill: '#94A3B8', fontSize: 10 }} dy={10} />
                   <YAxis axisLine={false} tickLine={false} tick={{ fill: '#94A3B8', fontSize: 10 }} />
-                  <Tooltip contentStyle={{ borderRadius: '16px', border: 'none', boxShadow: '0 10px 15px -3px rgba(0,0,0,0.1)' }} />
+                  <Tooltip
+                    formatter={(value) => [`${formatScore(value)}%`, 'Score']}
+                    contentStyle={{ borderRadius: '16px', border: 'none', boxShadow: '0 10px 15px -3px rgba(0,0,0,0.1)' }}
+                  />
                   <Line type="monotone" dataKey="score" stroke="#0F172A" strokeWidth={3} dot={{ r: 4, fill: '#0F172A', strokeWidth: 2, stroke: '#fff' }} activeDot={{ r: 6 }} />
                 </LineChart>
               </ResponsiveContainer>
@@ -159,7 +175,7 @@ const ProgressPage = () => {
               <InsightItem
                 title="Next Milestone"
                 subject="Advanced Scholar"
-                desc={`You are only ${85 - data.stats.avgScore}% away from achieving the next status level.`}
+                desc={`You are only ${formatScore(85 - data.stats.avgScore)}% away from achieving the next status level.`}
               />
             </div>
           </div>

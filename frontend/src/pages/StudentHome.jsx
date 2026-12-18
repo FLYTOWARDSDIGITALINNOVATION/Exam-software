@@ -22,8 +22,36 @@ import {
 } from 'lucide-react';
 import ReviewSection from '../components/ReviewSection';
 import TestimonialsSection from '../components/TestimonialsSection';
+import StudentFeedbackSection from '../components/StudentFeedbackSection';
+
+const API_URL = process.env.REACT_APP_API_URL || (window.location.hostname === 'localhost' ? 'http://localhost:5000' : 'https://jclsiddhaacademy.in');
 
 const StudentHome = () => {
+    const [enquiry, setEnquiry] = useState({ name: '', phone: '', message: '' });
+    const [enquiryStatus, setEnquiryStatus] = useState({ type: '', text: '' });
+    const [submittingEnquiry, setSubmittingEnquiry] = useState(false);
+
+    const handleEnquirySubmit = async (event) => {
+        event.preventDefault();
+        setSubmittingEnquiry(true);
+        setEnquiryStatus({ type: '', text: '' });
+        try {
+            const response = await fetch(`${API_URL}/api/user/enquiries`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(enquiry)
+            });
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.message || 'Failed to submit enquiry');
+            setEnquiry({ name: '', phone: '', message: '' });
+            setEnquiryStatus({ type: 'success', text: 'Thank you! Your enquiry has been sent.' });
+        } catch (error) {
+            setEnquiryStatus({ type: 'error', text: error.message || 'Unable to submit your enquiry. Please try again.' });
+        } finally {
+            setSubmittingEnquiry(false);
+        }
+    };
+
     const handleLogout = () => {
         localStorage.removeItem('token');
         localStorage.removeItem('user');
@@ -470,27 +498,34 @@ const StudentHome = () => {
                             viewport={{ once: true }}
                             className="bg-white/80 backdrop-blur-xl rounded-[3rem] p-10 shadow-2xl border border-white/40"
                         >
-                            <form className="space-y-6">
+                            <form className="space-y-6" onSubmit={handleEnquirySubmit}>
                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                                     <div className="space-y-2">
                                         <label className="text-sm font-bold text-slate-700">Name</label>
-                                        <input type="text" className="w-full bg-slate-50 border-2 border-transparent focus:border-blue-500 rounded-xl p-4 transition-all outline-none" placeholder="Your name" />
+                                        <input type="text" required maxLength="100" value={enquiry.name} onChange={(event) => setEnquiry({ ...enquiry, name: event.target.value })} className="w-full bg-slate-50 border-2 border-transparent focus:border-blue-500 rounded-xl p-4 transition-all outline-none" placeholder="Your name" />
                                     </div>
                                     <div className="space-y-2">
                                         <label className="text-sm font-bold text-slate-700">Phone</label>
-                                        <input type="text" className="w-full bg-slate-50 border-2 border-transparent focus:border-blue-500 rounded-xl p-4 transition-all outline-none" placeholder="Phone number" />
+                                        <input type="tel" required maxLength="30" value={enquiry.phone} onChange={(event) => setEnquiry({ ...enquiry, phone: event.target.value })} className="w-full bg-slate-50 border-2 border-transparent focus:border-blue-500 rounded-xl p-4 transition-all outline-none" placeholder="Phone number" />
                                     </div>
                                 </div>
                                 <div className="space-y-2">
                                     <label className="text-sm font-bold text-slate-700">Message</label>
-                                    <textarea className="w-full bg-slate-50 border-2 border-transparent focus:border-blue-500 rounded-xl p-4 transition-all outline-none" rows="4" placeholder="How can we help you?"></textarea>
+                                    <textarea required maxLength="2000" value={enquiry.message} onChange={(event) => setEnquiry({ ...enquiry, message: event.target.value })} className="w-full bg-slate-50 border-2 border-transparent focus:border-blue-500 rounded-xl p-4 transition-all outline-none" rows="4" placeholder="How can we help you?"></textarea>
                                 </div>
+                                {enquiryStatus.text && (
+                                    <p role="status" className={`text-sm font-semibold ${enquiryStatus.type === 'success' ? 'text-green-700' : 'text-red-600'}`}>
+                                        {enquiryStatus.text}
+                                    </p>
+                                )}
                                 <motion.button
                                     whileHover={{ scale: 1.02 }}
                                     whileTap={{ scale: 0.98 }}
+                                    type="submit"
+                                    disabled={submittingEnquiry}
                                     className="w-full bg-gradient-to-r from-[#0F172A] to-blue-900 text-white py-5 rounded-2xl font-bold flex items-center justify-center gap-3 shadow-2xl shadow-blue-900/30 hover:shadow-blue-900/50 transition-all"
                                 >
-                                    Submit Enquiry <Send size={20} />
+                                    {submittingEnquiry ? 'Submitting...' : 'Submit Enquiry'} <Send size={20} />
                                 </motion.button>
                             </form>
                         </motion.div>
@@ -498,7 +533,9 @@ const StudentHome = () => {
                 </div>
             </section>
 
-            {/* Testimonials Section */}
+            {/* Student Feedback Section */}
+            <StudentFeedbackSection className="bg-white" />
+
             {/* Testimonials Section */}
             <TestimonialsSection />
 

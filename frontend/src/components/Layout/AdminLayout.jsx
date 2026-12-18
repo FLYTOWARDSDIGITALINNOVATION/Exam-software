@@ -127,7 +127,7 @@ const AdminLayout = ({ children, activeTab, setActiveTab }) => {
 
                     <NavItem
                         icon={<MessageSquare size={20} />}
-                        label="Requests"
+                        label="Requests & Enquiries"
                         active={activeTab === 'Requests'}
                         isOpen={isSidebarOpen}
                         onClick={() => handleTabClick('Requests')}

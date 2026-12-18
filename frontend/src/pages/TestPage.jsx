@@ -8,6 +8,13 @@ import {
 import axios from 'axios';
 import { useCallback } from 'react';
 
+const formatScore = (score) => {
+    const n = Number(score);
+    if (!isFinite(n)) return '0';
+    // Show up to 2 decimal places, strip trailing zeros
+    return parseFloat(n.toFixed(2)).toString();
+};
+
 const TestPage = () => {
     const { id } = useParams();
     const navigate = useNavigate();
@@ -241,6 +248,25 @@ const TestPage = () => {
     );
 
     if (result) {
+        const answerKey = result.answers || test.questions.map(question => question.answer);
+        const correctCount = result.correct ?? test.questions.reduce((count, _, index) => (
+            count + (Number(selectedAnswers[index]) === Number(answerKey[index]) ? 1 : 0)
+        ), 0);
+        const wrongCount = result.wrong ?? test.questions.reduce((count, _, index) => {
+            const answer = selectedAnswers[index];
+            if (answer === null || answer === undefined || answer === '') return count;
+            return count + (Number(answer) !== Number(answerKey[index]) ? 1 : 0);
+        }, 0);
+        const negativeMarkingEnabled = result.negativeMarking !== undefined
+            ? result.negativeMarking === true || result.negativeMarking === 'true'
+            : test.negativeMarking === true || test.negativeMarking === 'true';
+        const penaltyMarks = result.penaltyMarks !== undefined && result.penaltyMarks !== null
+            ? Number(result.penaltyMarks)
+            : (negativeMarkingEnabled ? wrongCount * 0.25 : 0);
+        const netMarks = result.netMarks !== undefined && result.netMarks !== null
+            ? Number(result.netMarks)
+            : correctCount - penaltyMarks;
+
         return (
             <div className="min-h-screen bg-[#FDFCFB] p-6 md:p-12 flex flex-col items-center justify-center font-sans">
                 <motion.div
@@ -254,16 +280,36 @@ const TestPage = () => {
                     <h2 className="text-4xl font-serif font-bold text-slate-900 mb-2">Test Completed!</h2>
                     <p className="text-slate-500 mb-10 text-lg">You've successfully completed the assessment.</p>
 
-                    <div className="grid grid-cols-2 gap-8 mb-12">
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
                         <div className="p-8 rounded-3xl bg-slate-50 border border-slate-100">
-                            <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-2">Score</p>
-                            <h3 className="text-5xl font-black text-[#0F172A]">{result.score}%</h3>
+                            <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-2">Score %</p>
+                            <h3 className="text-3xl md:text-4xl font-black text-[#0F172A]">{formatScore(result.score)}%</h3>
                         </div>
                         <div className="p-8 rounded-3xl bg-slate-50 border border-slate-100">
                             <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-2">Correct</p>
-                            <h3 className="text-5xl font-black text-slate-900">{result.correct} <span className="text-xl text-slate-400">/ {result.total}</span></h3>
+                            <h3 className="text-3xl md:text-4xl font-black text-slate-900">{correctCount} <span className="text-xl text-slate-400">/ {result.total}</span></h3>
+                        </div>
+                        <div className="p-8 rounded-3xl bg-slate-50 border border-slate-100">
+                            <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-2">Wrong</p>
+                            <h3 className="text-3xl md:text-4xl font-black text-red-700">{wrongCount}</h3>
+                        </div>
+                        <div className="p-8 rounded-3xl bg-red-50 border border-red-100">
+                            <p className="text-xs font-bold text-red-500 uppercase tracking-widest mb-2">Penalty</p>
+                            <h3 className="text-3xl md:text-4xl font-black text-red-700">−{formatScore(penaltyMarks)} marks</h3>
+                            <p className="text-xs text-red-600 mt-2">
+                                {negativeMarkingEnabled ? '0.25 marks per wrong answer' : 'Negative marking is off'}
+                            </p>
                         </div>
                     </div>
+
+                    <p className="text-sm font-semibold text-slate-600 mb-8">
+                        Net marks: <span className="text-[#0F172A] font-black text-lg">{formatScore(netMarks)}</span> / {result.total}
+                        {negativeMarkingEnabled && (
+                            <span className="text-xs text-slate-400 ml-2">
+                                ({correctCount} correct − {formatScore(penaltyMarks)} penalty)
+                            </span>
+                        )}
+                    </p>
 
                     <button
                         onClick={() => navigate('/dashboard')}
@@ -271,7 +317,6 @@ const TestPage = () => {
                     >
                         Back to Dashboard
                     </button>
-
                     {/* Review Section */}
                     {result.answers && (
                         <div className="mt-16 w-full text-left">

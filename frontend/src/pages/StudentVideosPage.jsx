@@ -355,10 +355,7 @@ export default function StudentVideosPage() {
                                         )}
                                     </div>
 
-                                    <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
-                                        <span className="text-[11px] text-slate-400 font-medium">
-                                            {vid.createdAt ? new Date(vid.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'Lecture'}
-                                        </span>
+                                    <div className="pt-3 border-t border-slate-100 flex items-center justify-end">
                                         <button
                                             type="button"
                                             onClick={(e) => {

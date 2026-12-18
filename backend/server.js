@@ -9,6 +9,7 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 const { isVideoVisibleToStudent } = require('./videoAccess');
+const { calculateAttemptScore } = require('./scoreCalculation');
 
 dotenv.config();
 
@@ -138,6 +139,7 @@ const AdminUser = mongoose.model('AdminUser', AdminUserSchema);
 
 const QuestionBankSchema = new mongoose.Schema({
     title: String,
+    description: { type: String, default: '' },
     difficulty: String,
     category: { type: [String], default: ['Both'] },
     batches: { type: [String], default: ['All'] },
@@ -145,6 +147,7 @@ const QuestionBankSchema = new mongoose.Schema({
     filenames: [String],
     questions: [{
         question: String,
+        description: { type: String, default: '' },
         options: [String],
         answer: Number,
         filename: String
@@ -191,6 +194,9 @@ const AttemptSchema = new mongoose.Schema({
     testId: { type: mongoose.Schema.Types.ObjectId, ref: 'QuestionBank' },
     score: { type: Number, required: true },
     totalQuestions: Number,
+    negativeMarking: Boolean,
+    penaltyMarks: Number,
+    netMarks: Number,
     answers: [Number], // Student's selected option indices
     correctAnswers: [Number], // Correct option indices at time of attempt
     date: { type: Date, default: Date.now }
@@ -218,6 +224,14 @@ const ReviewSchema = new mongoose.Schema({
 }, { timestamps: true });
 
 const Review = mongoose.model('Review', ReviewSchema);
+
+const EnquirySchema = new mongoose.Schema({
+    name: { type: String, required: true, trim: true, maxlength: 100 },
+    phone: { type: String, required: true, trim: true, maxlength: 30 },
+    message: { type: String, required: true, trim: true, maxlength: 2000 }
+}, { timestamps: true });
+
+const Enquiry = mongoose.model('Enquiry', EnquirySchema);
 
 const QuestionViewSchema = new mongoose.Schema({
     userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
@@ -309,7 +323,8 @@ app.post('/api/auth/register', async (req, res) => {
         if (role === 'faculty' || role === 'admin') {
             newUser = new AdminUser({ ...req.body, password: hashedPassword, status });
         } else {
-            newUser = new User({ ...req.body, password: hashedPassword, status });
+            // Students cannot choose their batch during sign-up; the admin assigns it later.
+            newUser = new User({ ...req.body, batch: 'All', password: hashedPassword, status });
         }
         await newUser.save();
 
@@ -435,7 +450,12 @@ app.get('/api/user/profile', verifyToken, async (req, res) => {
 
 app.post('/api/user/update', verifyToken, async (req, res) => {
     try {
-        const updates = req.body;
+        // Students may edit their own profile details, but batch/category and
+        // account-control fields are assigned by the admin only.
+        const updates = { ...req.body };
+        ['batch', 'category', 'role', 'status', 'password', 'email', 'regNo']
+            .forEach((field) => { delete updates[field]; });
+
         const user = await User.findByIdAndUpdate(req.user.id, updates, { new: true }).select('-password');
         res.json(user);
     } catch (err) { res.status(500).json({ message: err.message }); }
@@ -486,6 +506,84 @@ app.get('/api/admin/users', verifyAdmin, async (req, res) => {
         }));
         res.json(usersWithStats);
     } catch (err) { res.status(500).json({ message: err.message }); }
+});
+
+app.get('/api/admin/users/:id/progress', verifyAdmin, async (req, res) => {
+    try {
+        const student = await User.findById(req.params.id)
+            .select('fullName email regNo category batch');
+        if (!student) return res.status(404).json({ message: 'Student not found' });
+
+        const attempts = await Attempt.find({ userId: student._id })
+            .sort({ date: 1 })
+            .populate('testId', 'title negativeMarking questionsCount');
+
+        const history = attempts.map((attempt) => {
+            const answers = attempt.answers || [];
+            const correctAnswers = attempt.correctAnswers || [];
+            const hasAnswerKey = answers.length > 0 && correctAnswers.length > 0;
+            const totalQuestions = attempt.totalQuestions
+                || attempt.testId?.questionsCount
+                || answers.length;
+            let correct = 0;
+            let wrong = 0;
+
+            answers.forEach((answer, index) => {
+                if (answer === null || answer === undefined || answer === '') return;
+                if (Number(answer) === Number(correctAnswers[index])) correct++;
+                else wrong++;
+            });
+
+            const negativeMarking = attempt.negativeMarking !== undefined
+                ? attempt.negativeMarking
+                : attempt.testId?.negativeMarking === true;
+            const penaltyMarks = attempt.penaltyMarks !== undefined
+                ? attempt.penaltyMarks
+                : (hasAnswerKey && negativeMarking ? wrong * 0.25 : 0);
+            const netMarks = attempt.netMarks !== undefined
+                ? attempt.netMarks
+                : hasAnswerKey
+                    ? correct - penaltyMarks
+                    : totalQuestions > 0
+                        ? (attempt.score * totalQuestions) / 100
+                        : 0;
+            const score = hasAnswerKey && totalQuestions > 0
+                ? Number(((netMarks / totalQuestions) * 100).toPrecision(12))
+                : attempt.score;
+
+            return {
+                testTitle: attempt.testId?.title || 'Assessment',
+                date: attempt.date || attempt.createdAt,
+                score,
+                netMarks,
+                totalQuestions,
+                correct,
+                wrong,
+                penaltyMarks,
+                negativeMarking
+            };
+        });
+
+        const averageScore = history.length
+            ? history.reduce((sum, attempt) => sum + attempt.score, 0) / history.length
+            : 0;
+        const startingScore = history.length ? history[0].score : 0;
+        const latestScore = history.length ? history[history.length - 1].score : 0;
+
+        res.json({
+            student,
+            stats: {
+                totalTests: history.length,
+                averageScore,
+                startingScore,
+                latestScore,
+                improvement: latestScore - startingScore
+            },
+            history
+        });
+    } catch (err) {
+        res.status(500).json({ message: err.message });
+    }
 });
 
 app.delete('/api/admin/users/:id', verifyAdmin, async (req, res) => {
@@ -829,6 +927,7 @@ app.post('/api/admin/question-banks/:id/duplicate', verifyEducator, async (req, 
             const newFilename = q.filename ? copyFileIfExists(q.filename) : undefined;
             return {
                 question: q.question,
+                description: q.description || '',
                 options: Array.isArray(q.options) ? [...q.options] : [],
                 answer: typeof q.answer === 'number' ? q.answer : 0,
                 ...(newFilename ? { filename: newFilename } : {})
@@ -861,6 +960,7 @@ app.post('/api/admin/question-banks/:id/duplicate', verifyEducator, async (req, 
 
         const duplicatedBank = new QuestionBank({
             title: newTitle,
+            description: originalBank.description || '',
             difficulty: originalBank.difficulty || 'Medium',
             category: targetCategory,
             batches: targetBatches,
@@ -882,6 +982,95 @@ app.post('/api/admin/question-banks/:id/duplicate', verifyEducator, async (req, 
         });
     } catch (err) {
         console.error("Duplicate question bank error:", err);
+        res.status(500).json({ message: err.message });
+    }
+});
+
+// Combine several question papers into one new paper
+app.post('/api/admin/question-banks/combine', verifyEducator, async (req, res) => {
+    try {
+        const ids = Array.isArray(req.body.ids) ? req.body.ids.filter(Boolean) : [];
+        if (ids.length < 2) {
+            return res.status(400).json({ message: 'Select at least two question papers to combine' });
+        }
+
+        const found = await QuestionBank.find({ _id: { $in: ids } });
+        const byId = new Map(found.map(bank => [bank._id.toString(), bank]));
+        const ordered = ids.map(id => byId.get(String(id))).filter(Boolean);
+        if (ordered.length < 2) {
+            return res.status(404).json({ message: 'Could not find enough question papers to combine' });
+        }
+
+        const fileMap = {};
+        const copyFileIfExists = (oldFilename) => {
+            if (!oldFilename) return null;
+            if (fileMap[oldFilename]) return fileMap[oldFilename];
+            const oldPath = path.join(uploadDir, oldFilename);
+            if (!fs.existsSync(oldPath)) return oldFilename;
+            const ext = path.extname(oldFilename);
+            const newFilename = `qb-${Date.now()}-${crypto.randomBytes(4).toString('hex')}${ext}`;
+            const newPath = path.join(uploadDir, newFilename);
+            try {
+                fs.copyFileSync(oldPath, newPath);
+                fileMap[oldFilename] = newFilename;
+                return newFilename;
+            } catch (e) {
+                console.error('Failed to copy file while combining papers:', e);
+                return oldFilename;
+            }
+        };
+
+        const combinedQuestions = [];
+        ordered.forEach(bank => {
+            (bank.questions || []).forEach(q => {
+                const newFilename = q.filename ? copyFileIfExists(q.filename) : undefined;
+                combinedQuestions.push({
+                    question: q.question,
+                    description: q.description || '',
+                    options: Array.isArray(q.options) ? [...q.options] : [],
+                    answer: typeof q.answer === 'number' ? q.answer : 0,
+                    ...(newFilename ? { filename: newFilename } : {})
+                });
+            });
+        });
+
+        const first = ordered[0];
+        const title = (req.body.title && String(req.body.title).trim())
+            ? String(req.body.title).trim()
+            : `${ordered.map(b => b.title).filter(Boolean).join(' + ')}`.slice(0, 180);
+        const category = req.body.category
+            ? (Array.isArray(req.body.category) ? req.body.category : String(req.body.category).split(',').map(s => s.trim()).filter(Boolean))
+            : (first.category || ['Both']);
+        const batches = req.body.batches
+            ? (Array.isArray(req.body.batches) ? req.body.batches : String(req.body.batches).split(',').map(s => s.trim()).filter(Boolean))
+            : (first.batches || ['All']);
+        const duration = req.body.duration
+            ? parseInt(req.body.duration, 10)
+            : ordered.reduce((sum, bank) => sum + (Number(bank.duration) || 0), 0) || 60;
+
+        const combinedBank = new QuestionBank({
+            title,
+            description: req.body.description !== undefined ? String(req.body.description) : '',
+            difficulty: req.body.difficulty || first.difficulty || 'Medium',
+            category: category.length ? category : ['Both'],
+            batches: batches.length ? batches : ['All'],
+            duration: Number.isFinite(duration) && duration > 0 ? duration : 60,
+            negativeMarking: req.body.negativeMarking === true || req.body.negativeMarking === 'true' || false,
+            status: req.body.status || 'published',
+            questions: combinedQuestions,
+            questionsCount: combinedQuestions.length,
+            attempts: 0
+        });
+
+        await combinedBank.save();
+        res.status(201).json({
+            message: 'Question papers combined successfully',
+            bank: combinedBank,
+            sourceCount: ordered.length,
+            questionsCount: combinedQuestions.length
+        });
+    } catch (err) {
+        console.error('Combine question papers error:', err);
         res.status(500).json({ message: err.message });
     }
 });
@@ -927,6 +1116,7 @@ app.put('/api/admin/question-banks/:id', verifyEducator, upload.any(), async (re
 
         // Update metadata
         if (title) bank.title = title;
+        if (req.body.description !== undefined) bank.description = String(req.body.description);
         if (difficulty) bank.difficulty = difficulty;
         if (category) bank.category = Array.isArray(category) ? category : (typeof category === 'string' ? category.split(',').map(s => s.trim()).filter(Boolean) : category);
         if (req.body.batches !== undefined) {
@@ -1133,6 +1323,34 @@ app.put('/api/admin/reattempt-requests/:id', verifyAdmin, async (req, res) => {
 });
 
 // Review Routes
+app.post('/api/user/enquiries', async (req, res) => {
+    try {
+        const body = req.body || {};
+        const name = typeof body.name === 'string' ? body.name.trim() : '';
+        const phone = typeof body.phone === 'string' ? body.phone.trim() : '';
+        const message = typeof body.message === 'string' ? body.message.trim() : '';
+        if (!name || !phone || !message) {
+            return res.status(400).json({ message: 'Name, phone, and message are required' });
+        }
+        if (name.length > 100 || phone.length > 30 || message.length > 2000) {
+            return res.status(400).json({ message: 'Enquiry details exceed the allowed length' });
+        }
+
+        const enquiry = await Enquiry.create({ name, phone, message });
+        res.status(201).json({ message: 'Enquiry submitted successfully', enquiry });
+    } catch (err) {
+        console.error('Enquiry submission error:', err);
+        res.status(500).json({ message: err.message });
+    }
+});
+
+app.get('/api/admin/enquiries', verifyEducator, async (req, res) => {
+    try {
+        const enquiries = await Enquiry.find().sort({ createdAt: -1 }).lean();
+        res.json(enquiries);
+    } catch (err) { res.status(500).json({ message: err.message }); }
+});
+
 app.post('/api/user/reviews', verifyToken, async (req, res) => {
     try {
         const { text, rating } = req.body;
@@ -1478,7 +1696,7 @@ app.get('/api/admin/question-banks/:id/stats', verifyEducator, async (req, res) 
     try {
         const id = req.params.id;
         // Find the bank questions too
-        const bank = await QuestionBank.findById(id).select('questions');
+        const bank = await QuestionBank.findById(id).select('questions negativeMarking');
 
         // Search by both ObjectId and String just in case
         let query = { $or: [{ testId: id }] };
@@ -1513,8 +1731,10 @@ app.get('/api/admin/question-banks/:id/stats', verifyEducator, async (req, res) 
                 score: a.score,
                 date: a.createdAt,
                 answers: a.answers,
-                correctAnswers: a.correctAnswers
+                correctAnswers: a.correctAnswers,
+                negativeMarking: a.negativeMarking
             })),
+            negativeMarking: bank?.negativeMarking || false,
             viewers: views.map(v => ({
                 userId: v.userId?._id,
                 fullName: v.userId?.fullName,
@@ -1561,31 +1781,20 @@ app.post('/api/user/tests/:id/submit', verifyToken, async (req, res) => {
             return res.status(403).json({ message: 'Test already attempted and no re-attempt is approved' });
         }
 
-        let score = 0;
-        let correctCount = 0;
-        let wrongCount = 0;
-
-        test.questions.forEach((q, idx) => {
-            if (answers[idx] === q.answer) {
-                correctCount++;
-            } else if (answers[idx] !== null && answers[idx] !== undefined && answers[idx] !== '') {
-                wrongCount++;
-            }
-        });
-
-        if (test.negativeMarking) {
-            score = correctCount - (wrongCount * 0.25);
-        } else {
-            score = correctCount;
-        }
-
-        const percentage = ((score / test.questions.length) * 100).toFixed(1);
+        const { correctCount, wrongCount, penaltyMarks, netMarks, percentage } = calculateAttemptScore(
+            test.questions,
+            answers,
+            test.negativeMarking
+        );
 
         const attempt = new Attempt({
             userId: req.user.id,
             testId: test._id,
-            score: parseFloat(percentage),
+            score: percentage,
             totalQuestions: test.questions.length,
+            negativeMarking: test.negativeMarking,
+            penaltyMarks,
+            netMarks,
             answers: answers,
             correctAnswers: test.questions.map(q => q.answer)
         });
@@ -1605,6 +1814,10 @@ app.post('/api/user/tests/:id/submit', verifyToken, async (req, res) => {
             message: "Test submitted successfully",
             score: percentage,
             correct: correctCount,
+            wrong: wrongCount,
+            penaltyMarks,
+            netMarks,
+            negativeMarking: test.negativeMarking,
             total: test.questions.length,
             answers: test.questions.map(q => q.answer) // Return correct answers for immediate review
         });
@@ -1639,11 +1852,10 @@ app.get('/api/user/progress', verifyToken, async (req, res) => {
         if (attempts.length === 0) return res.json({ data: null });
 
         // Calculate Stats
-        const avgScore = (attempts.reduce((a, b) => a + b.score, 0) / attempts.length).toFixed(1);
-        let improvement = 0;
-        if (attempts.length >= 2) {
-            improvement = (attempts[attempts.length - 1].score - attempts[attempts.length - 2].score).toFixed(1);
-        }
+        const avgScore = attempts.reduce((a, b) => a + b.score, 0) / attempts.length;
+        const startingScore = attempts[0].score;
+        const latestScore = attempts[attempts.length - 1].score;
+        const improvement = latestScore - startingScore;
 
         // Aggregate Assessment Mastery (Grouping by Test Title)
         const subjectStats = await Attempt.aggregate([
@@ -1666,7 +1878,14 @@ app.get('/api/user/progress', verifyToken, async (req, res) => {
                     date: new Date(a.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
                     score: a.score
                 })),
-                stats: { avgScore, improvement, totalTests: attempts.length, rank: "Assessment Tier 1" },
+                stats: {
+                    avgScore,
+                    startingScore,
+                    latestScore,
+                    improvement,
+                    totalTests: attempts.length,
+                    rank: "Assessment Tier 1"
+                },
                 performanceData: subjectStats.map(s => ({ title: s._id, score: s.avg, fullMark: 100 }))
             }
         });
@@ -1721,11 +1940,13 @@ module.exports = {
     verifyAdmin,
     verifyEducator,
     Review,
+    Enquiry,
     User,
     AdminUser,
     QuestionBank,
     Category,
     ReAttemptRequest,
     Attempt,
-    Video
+    Video,
+    calculateAttemptScore
 };

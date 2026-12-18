@@ -1,5 +1,5 @@
 import React from 'react';
-import { motion } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
 import { Link } from 'react-router-dom';
 import {
     GraduationCap,
@@ -12,9 +12,22 @@ import {
     ChevronRight,
     ArrowRight,
     Send,
-    Award
+    Award,
+    BadgeCheck
 } from 'lucide-react';
-import TestimonialsSection from '../components/TestimonialsSection';
+import {
+    STUDENT_FEEDBACK,
+    FeedbackCard,
+    FEEDBACK_CARD_SLOT_CLASS
+} from '../components/StudentFeedbackSection';
+
+// ── Static reviews data (real student feedback) ──────────────────────────────
+const HOME_REVIEWS = STUDENT_FEEDBACK;
+const CAROUSEL_REVIEWS = [
+    ...HOME_REVIEWS,
+    ...HOME_REVIEWS,
+    ...HOME_REVIEWS
+];
 
 const Home = () => {
     return (
@@ -242,8 +255,98 @@ const Home = () => {
                 </div>
             </section>
 
-            {/* Testimonials Section */}
-            <TestimonialsSection />
+            {/* ── Static Reviews / Testimonials Section ── */}
+            <section id="testimonials" className="relative py-24 px-6 bg-white overflow-hidden">
+                {/* subtle background blobs */}
+                <div className="absolute top-0 left-0 w-96 h-96 bg-blue-50 rounded-full blur-3xl opacity-50 -translate-x-1/2 -translate-y-1/2 pointer-events-none" />
+                <div className="absolute bottom-0 right-0 w-96 h-96 bg-indigo-50 rounded-full blur-3xl opacity-50 translate-x-1/2 translate-y-1/2 pointer-events-none" />
+
+                <div className="max-w-7xl mx-auto relative z-10">
+                    {/* Header */}
+                    <motion.div
+                        initial={{ opacity: 0, y: 24 }}
+                        whileInView={{ opacity: 1, y: 0 }}
+                        viewport={{ once: true }}
+                        className="text-center mb-16"
+                    >
+                        <span className="text-blue-600 font-bold text-xs tracking-[0.2em] uppercase mb-4 block">
+                            Testimonials
+                        </span>
+                        <h2 className="text-3xl md:text-5xl font-serif font-bold text-[#0F172A] mb-4">
+                            What Our Students Say
+                        </h2>
+                        <p className="text-slate-500 text-lg max-w-xl mx-auto">
+                            Join hundreds of successful students who have achieved their dreams with our guidance.
+                        </p>
+
+                        {/* Verified feedback pill */}
+                        <div className="inline-flex items-center gap-3 mt-6 bg-slate-50 border border-slate-100 rounded-2xl px-5 py-3 shadow-sm">
+                            <BadgeCheck size={24} className="text-emerald-500 shrink-0" />
+                            <div className="text-left">
+                                <p className="text-sm font-bold text-[#0F172A]">Verified student feedback</p>
+                                <p className="text-[11px] text-slate-500 font-medium mt-0.5">
+                                    {HOME_REVIEWS.length} real student stories
+                                </p>
+                            </div>
+                        </div>
+                    </motion.div>
+
+                    {/* Injected Keyframes for Sideways Scrolling Carousel */}
+                    <style>{`
+                        @keyframes sidewaysScroll {
+                            0% { transform: translateX(0); }
+                            100% { transform: translateX(-33.3333%); }
+                        }
+                        .reviews-carousel-track {
+                            display: flex;
+                            align-items: stretch;
+                            width: max-content;
+                            animation: sidewaysScroll 36s linear infinite;
+                            padding-top: 0.5rem;
+                            padding-bottom: 0.5rem;
+                        }
+                        .reviews-carousel-track:hover {
+                            animation-play-state: paused;
+                        }
+                    `}</style>
+
+                    {/* Reviews Carousel Viewport with Fade Gradient Edges */}
+                    <div
+                        className="relative w-full overflow-hidden"
+                        style={{
+                            WebkitMaskImage: 'linear-gradient(to right, transparent 0%, black 8%, black 92%, transparent 100%)',
+                            maskImage: 'linear-gradient(to right, transparent 0%, black 8%, black 92%, transparent 100%)',
+                        }}
+                    >
+                        <div className="reviews-carousel-track">
+                            {CAROUSEL_REVIEWS.map((review, idx) => (
+                                <div
+                                    key={`${review.id}-${idx}`}
+                                    aria-hidden={idx >= HOME_REVIEWS.length ? 'true' : undefined}
+                                    className={FEEDBACK_CARD_SLOT_CLASS}
+                                >
+                                    <FeedbackCard item={review} />
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+
+                    {/* CTA */}
+                    <motion.div
+                        initial={{ opacity: 0, y: 20 }}
+                        whileInView={{ opacity: 1, y: 0 }}
+                        viewport={{ once: true }}
+                        className="text-center mt-12"
+                    >
+                        <Link
+                            to="/register/student"
+                            className="inline-flex items-center gap-2 bg-[#0F172A] text-white px-8 py-4 rounded-2xl font-bold hover:bg-[#1e293b] shadow-xl shadow-slate-900/20 transition-all group"
+                        >
+                            Join Our Students <ArrowRight size={18} className="group-hover:translate-x-1 transition-transform" />
+                        </Link>
+                    </motion.div>
+                </div>
+            </section>
 
             {/* FAQ Section */}
             <section id="faq" className="py-24 bg-slate-50 px-6">

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import {
-    TrendingUp, Calendar, FileText, Trash2, Edit, Download, Upload, X, Check, Search, Users, Star, Eye, Copy, Plus, GripVertical
+    TrendingUp, Calendar, FileText, Trash2, Edit, Download, Upload, X, Check, Search, Users, Star, Eye, Copy, Plus, GripVertical, Layers
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useCallback } from 'react';
@@ -11,7 +11,16 @@ import {
 import AdminLayout from '../components/Layout/AdminLayout';
 import EditQuestionBankModal from '../components/EditQuestionBankModal';
 import VideoManagement from './VideoManagement';
+import StudentFeedbackSection from '../components/StudentFeedbackSection';
 const API_URL = process.env.REACT_APP_API_URL || (window.location.hostname === 'localhost' ? 'http://localhost:5000' : "https://jclsiddhaacademy.in");
+
+const formatReportScore = (score) => Number(Number(score).toPrecision(12)).toString();
+const escapeReportHtml = (value) => String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 
 const AdminDashboard = () => {
     const [activeTab, setActiveTab] = useState('Overview');
@@ -24,6 +33,7 @@ const AdminDashboard = () => {
     });
     const [chartData, setChartData] = useState({ performanceDistribution: [], performanceTrend: [] });
     const [users, setUsers] = useState([]);
+    const [downloadingReport, setDownloadingReport] = useState(null);
     const [questionBanks, setQuestionBanks] = useState([]);
     const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
     const [editingBank, setEditingBank] = useState(null);
@@ -31,6 +41,7 @@ const AdminDashboard = () => {
     const [editingStudent, setEditingStudent] = useState(null);
     const [reattemptRequests, setReattemptRequests] = useState([]);
     const [pendingRegistrations, setPendingRegistrations] = useState([]);
+    const [enquiries, setEnquiries] = useState([]);
     const [requestType, setRequestType] = useState('registration'); // 'registration' or 'reattempt'
     const [reviews, setReviews] = useState([]);
     const [editingReview, setEditingReview] = useState(null);
@@ -58,6 +69,8 @@ const AdminDashboard = () => {
     const [duplicatingBank, setDuplicatingBank] = useState(null);
     const [draggedBankId, setDraggedBankId] = useState(null);
     const [dragOverBatch, setDragOverBatch] = useState(null);
+    const [selectedPaperIds, setSelectedPaperIds] = useState([]);
+    const [showCombineModal, setShowCombineModal] = useState(false);
 
     const navigate = useNavigate();
 
@@ -102,6 +115,7 @@ const AdminDashboard = () => {
                 reRes,
                 pendingRegRes,
                 reviewsRes,
+                enquiriesRes,
                 catRes
             ] = await Promise.allSettled([
                 axios.get(`${API_URL}/api/admin/dashboard-stats`, config),
@@ -110,6 +124,7 @@ const AdminDashboard = () => {
                 axios.get(`${API_URL}/api/admin/reattempt-requests`, config),
                 axios.get(`${API_URL}/api/admin/pending-registrations`, config),
                 axios.get(`${API_URL}/api/admin/reviews`, config),
+                axios.get(`${API_URL}/api/admin/enquiries`, config),
                 axios.get(`${API_URL}/api/categories`)
             ]);
 
@@ -122,6 +137,7 @@ const AdminDashboard = () => {
             if (reRes.status === 'fulfilled') setReattemptRequests(reRes.value.data);
             if (pendingRegRes.status === 'fulfilled') setPendingRegistrations(pendingRegRes.value.data);
             if (reviewsRes.status === 'fulfilled') setReviews(reviewsRes.value.data);
+            if (enquiriesRes.status === 'fulfilled') setEnquiries(enquiriesRes.value.data);
             if (catRes.status === 'fulfilled' && Array.isArray(catRes.value.data) && catRes.value.data.length > 0) {
                 setCategories(catRes.value.data);
             }
@@ -244,6 +260,94 @@ const AdminDashboard = () => {
             console.error(err);
         } finally {
             setLoadingStats(false);
+        }
+    };
+
+    const handleDownloadStudentProgress = async (student, format) => {
+        setDownloadingReport({ id: student._id, format });
+        try {
+            const token = localStorage.getItem('token');
+            const response = await axios.get(`${API_URL}/api/admin/users/${student._id}/progress`, {
+                headers: { Authorization: `Bearer ${token}` }
+            });
+            const report = response.data;
+            if (!report.history.length) {
+                alert('This student has no completed assessments to include in a progress report.');
+                return;
+            }
+
+            const filename = `${String(report.student.fullName || 'student').trim().replace(/[^\w-]+/g, '-')}-progress`;
+            if (format === 'word') {
+                const rows = report.history.map((attempt, index) => (
+                    `<tr><td>${index + 1}</td><td>${escapeReportHtml(attempt.testTitle)}</td><td>${escapeReportHtml(new Date(attempt.date).toLocaleString())}</td><td>${escapeReportHtml(formatReportScore(attempt.score))}%</td><td>${escapeReportHtml(formatReportScore(attempt.netMarks))} / ${attempt.totalQuestions}</td><td>${attempt.correct}</td><td>${attempt.wrong}</td><td>${escapeReportHtml(formatReportScore(attempt.penaltyMarks))}</td></tr>`
+                )).join('');
+                const documentHtml = `
+                    <!doctype html><html><head><meta charset="utf-8"><style>
+                    body { font-family: Arial, sans-serif; color: #172033; }
+                    h1 { color: #0f172a; } table { border-collapse: collapse; width: 100%; }
+                    th, td { border: 1px solid #cbd5e1; padding: 7px; text-align: left; }
+                    th { background: #eff6ff; }
+                    </style></head><body>
+                    <h1>Student Progress Report</h1>
+                    <p><strong>Student:</strong> ${escapeReportHtml(report.student.fullName)}</p>
+                    <p><strong>Email:</strong> ${escapeReportHtml(report.student.email || 'N/A')}</p>
+                    <p><strong>Starting score:</strong> ${escapeReportHtml(formatReportScore(report.stats.startingScore))}%</p>
+                    <p><strong>Latest score:</strong> ${escapeReportHtml(formatReportScore(report.stats.latestScore))}%</p>
+                    <p><strong>Progress since first assessment:</strong> ${report.stats.improvement > 0 ? '+' : ''}${escapeReportHtml(formatReportScore(report.stats.improvement))} percentage points</p>
+                    <p><strong>Average score:</strong> ${escapeReportHtml(formatReportScore(report.stats.averageScore))}%</p>
+                    <h2>Assessment history</h2>
+                    <table><thead><tr><th>#</th><th>Assessment</th><th>Date</th><th>Score</th><th>Net marks</th><th>Correct</th><th>Wrong</th><th>Penalty marks</th></tr></thead><tbody>${rows}</tbody></table>
+                    </body></html>`;
+                const blob = new Blob([documentHtml], { type: 'application/msword;charset=utf-8' });
+                const url = URL.createObjectURL(blob);
+                const link = document.createElement('a');
+                link.href = url;
+                link.download = `${filename}.doc`;
+                document.body.appendChild(link);
+                link.click();
+                link.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+                return;
+            }
+
+            const { jsPDF } = await import('jspdf');
+            const pdf = new jsPDF();
+            const margin = 14;
+            let y = 18;
+            const addLine = (text, fontSize = 10) => {
+                const lines = pdf.splitTextToSize(String(text), pdf.internal.pageSize.getWidth() - margin * 2);
+                if (y + lines.length * (fontSize * 0.5 + 2) > pdf.internal.pageSize.getHeight() - margin) {
+                    pdf.addPage();
+                    y = 18;
+                }
+                pdf.setFontSize(fontSize);
+                pdf.text(lines, margin, y);
+                y += lines.length * (fontSize * 0.5 + 2) + 2;
+            };
+            addLine('Student Progress Report', 16);
+            addLine(`Student: ${report.student.fullName}`);
+            addLine(`Email: ${report.student.email || 'N/A'}`);
+            addLine(`Starting score: ${formatReportScore(report.stats.startingScore)}%`);
+            addLine(`Latest score: ${formatReportScore(report.stats.latestScore)}%`);
+            addLine(`Progress since first assessment: ${report.stats.improvement > 0 ? '+' : ''}${formatReportScore(report.stats.improvement)} percentage points`);
+            addLine(`Average score: ${formatReportScore(report.stats.averageScore)}%`);
+            y += 3;
+            addLine('Assessment history', 13);
+            report.history.forEach((attempt, index) => {
+                addLine(`${index + 1}. ${attempt.testTitle} | ${new Date(attempt.date).toLocaleString()}`);
+                addLine(`Score: ${formatReportScore(attempt.score)}% | Net marks: ${formatReportScore(attempt.netMarks)} / ${attempt.totalQuestions} | Correct: ${attempt.correct} | Wrong: ${attempt.wrong} | Penalty: ${formatReportScore(attempt.penaltyMarks)} marks`);
+            });
+            pdf.save(`${filename}.pdf`);
+        } catch (err) {
+            console.error('Failed to download student progress report:', err);
+            const message = err.response?.data?.message || (
+                err.response?.status === 404
+                    ? 'The progress-report API was not found. Restart or deploy the updated backend, then try again.'
+                    : err.message
+            );
+            alert(`Failed to download progress report: ${message}`);
+        } finally {
+            setDownloadingReport(null);
         }
     };
 
@@ -376,18 +480,23 @@ const AdminDashboard = () => {
     };
 
     const handleDelete = async (id) => {
-        if (!window.confirm("Are you sure you want to delete this question bank?")) return;
+        if (!window.confirm("Are you sure you want to delete this question paper? This action cannot be undone.")) return;
         try {
             const token = localStorage.getItem('token');
             await axios.delete(`${API_URL}/api/admin/question-banks/${id}`, {
                 headers: { Authorization: `Bearer ${token}` }
             });
+            setSelectedPaperIds(prev => prev.filter(paperId => paperId !== id));
             fetchAllData();
         } catch (err) {
             console.error("Delete failed", err);
             const msg = err.response?.data?.message || err.message;
             alert(`Failed to delete: ${msg}`);
         }
+    };
+
+    const togglePaperSelection = (id) => {
+        setSelectedPaperIds(prev => prev.includes(id) ? prev.filter(paperId => paperId !== id) : [...prev, id]);
     };
 
     const handleDuplicate = (bank) => {
@@ -465,6 +574,7 @@ const AdminDashboard = () => {
                         .question-text { font-weight: 600; font-size: 14px; margin-bottom: 10px; white-space: pre-wrap; }
                         .option-text { margin-left: 20px; font-size: 13px; margin-bottom: 4px; color: #374151; white-space: pre-wrap; }
                         .answer-text { margin-left: 20px; color: #16a34a; font-size: 13px; font-style: italic; margin-top: 8px; }
+                        .desc-text { margin-left: 18px; color: #475569; font-size: 12px; margin-top: 6px; white-space: pre-wrap; }
                         @media print {
                             body { padding: 0; background: white; }
                             #content { box-shadow: none; max-width: none; padding: 0; }
@@ -484,10 +594,12 @@ const AdminDashboard = () => {
                         <p class="meta">
                             Difficulty: ${bank.difficulty || 'N/A'} | Total Questions: ${questionData.length}
                         </p>
+                        ${bank.description ? `<p class="meta" style="white-space:pre-wrap;">${bank.description}</p>` : ''}
                         <hr/>
                         ${questionData.map((q, i) => `
                             <div class="question-block">
                                 <p class="question-text">${i + 1}. ${q.question}</p>
+                                ${q.description ? `<p class="desc-text">${q.description}</p>` : ''}
                                 ${q.options && Array.isArray(q.options) ? q.options.map((opt, j) => `
                                     <p class="option-text">${String.fromCharCode(97 + j)}) ${opt}</p>
                                 `).join('') : ''}
@@ -537,7 +649,8 @@ const AdminDashboard = () => {
     };
 
     const filteredQuestionBanks = questionBanks.filter(bank => {
-        const titleMatch = bank.title.toLowerCase().includes(searchQuery.toLowerCase());
+        const haystack = `${bank.title || ''} ${bank.description || ''}`.toLowerCase();
+        const titleMatch = haystack.includes(searchQuery.toLowerCase());
         if (!selectedVaultCategory) return titleMatch;
 
         const categoryMatch = isBankVisibleInCategory(bank, selectedVaultCategory);
@@ -584,8 +697,8 @@ return (
                     )}
                     {activeTab === 'Requests' && (
                         <>
-                            <h2 className="text-4xl font-serif font-bold text-[#0F172A] mb-2">Re-attempt Requests</h2>
-                            <p className="text-slate-500">Manage student requests for test re-takes</p>
+                            <h2 className="text-4xl font-serif font-bold text-[#0F172A] mb-2">Requests & Enquiries</h2>
+                            <p className="text-slate-500">Review registrations, re-attempts, and student enquiries</p>
                         </>
                     )}
 
@@ -664,6 +777,9 @@ return (
                             </div>
                         </div>
                     </div>
+
+                    {/* Student Feedback */}
+                    <StudentFeedbackSection compact className="bg-white rounded-[2rem] border border-slate-100" />
                 </div>
             )}
 
@@ -885,8 +1001,8 @@ return (
                                 </div>
                             </div>
 
-                            {/* Search */}
-                            <div className="mb-6">
+                            {/* Search + combine */}
+                            <div className="mb-6 flex flex-col lg:flex-row lg:items-center gap-3">
                                 <div className="relative w-full md:w-96">
                                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
                                     <input
@@ -896,6 +1012,31 @@ return (
                                         onChange={(e) => setSearchQuery(e.target.value)}
                                         className="pl-10 pr-4 py-2 w-full rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-teal-500/20 text-sm"
                                     />
+                                </div>
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            if (selectedPaperIds.length < 2) {
+                                                alert('Select at least two question papers, then combine them.');
+                                                return;
+                                            }
+                                            setShowCombineModal(true);
+                                        }}
+                                        className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm"
+                                    >
+                                        <Layers size={14} /> Combine papers
+                                        {selectedPaperIds.length > 0 ? ` (${selectedPaperIds.length})` : ''}
+                                    </button>
+                                    {selectedPaperIds.length > 0 && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setSelectedPaperIds([])}
+                                            className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                                        >
+                                            Clear selection
+                                        </button>
+                                    )}
                                 </div>
                             </div>
 
@@ -914,11 +1055,21 @@ return (
                                                 setDraggedBankId(null);
                                                 setDragOverBatch(null);
                                             }}
-                                            className={`bg-white p-4 md:p-6 rounded-xl border border-slate-100 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 md:gap-0 hover:shadow-md transition-all ${
+                                            className={`bg-white p-4 md:p-6 rounded-xl border flex flex-col md:flex-row justify-between items-start md:items-center gap-4 md:gap-0 hover:shadow-md transition-all ${
+                                                selectedPaperIds.includes(bank._id || bank.id) ? 'border-indigo-300 ring-2 ring-indigo-200' : 'border-slate-100'
+                                            } ${
                                                 draggedBankId === (bank._id || bank.id) ? 'opacity-50 ring-2 ring-teal-500 shadow-lg' : ''
                                             }`}
                                         >
                                             <div className="w-full flex items-start gap-2.5">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={selectedPaperIds.includes(bank._id || bank.id)}
+                                                    onChange={() => togglePaperSelection(bank._id || bank.id)}
+                                                    onClick={(e) => e.stopPropagation()}
+                                                    className="mt-1.5 w-4 h-4 accent-indigo-600 cursor-pointer shrink-0"
+                                                    title="Select to combine"
+                                                />
                                                 <div
                                                     className="cursor-grab active:cursor-grabbing text-slate-300 hover:text-slate-600 pt-1 -ml-1 transition hidden sm:block"
                                                     title="Drag and drop onto a batch above to assign"
@@ -963,21 +1114,28 @@ return (
                                                         <span>Uploaded {new Date(bank.createdAt || bank.uploaded).toLocaleDateString()}</span>
                                                         <span>{bank.attempts} attempts</span>
                                                     </div>
+                                                    {bank.description ? (
+                                                        <p className="text-xs text-slate-500 mt-1.5 line-clamp-2" title={bank.description}>{bank.description}</p>
+                                                    ) : null}
                                                 </div>
                                             </div>
                                             <div className="flex flex-wrap items-center gap-2 md:gap-4 w-full md:w-auto justify-between md:justify-end border-t md:border-t-0 pt-3 md:pt-0 border-slate-100">
                                                 <div className="flex items-center gap-3">
-                                                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-tighter md:hidden">Status:</span>
+                                                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-tighter md:hidden">
+                                                        {bank.status === 'published' ? 'Published' : bank.status === 'draft' ? 'Draft (hidden)' : 'Disabled'}
+                                                    </span>
                                                     <div className="flex flex-col items-center">
                                                         <span className="text-[10px] font-bold text-slate-400 mb-1 uppercase tracking-tighter hidden md:block">Test Status</span>
                                                         <button
                                                             onClick={() => handleToggleStatus(bank)}
+                                                            aria-label={bank.status === 'published' ? 'Unpublish question paper' : 'Publish question paper'}
+                                                            title={bank.status === 'published' ? 'Unpublish question paper' : 'Publish question paper'}
                                                             className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none ${bank.status === 'published' ? 'bg-green-500' : 'bg-slate-300'}`}
                                                         >
                                                             <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${bank.status === 'published' ? 'translate-x-6' : 'translate-x-1'}`} />
                                                         </button>
                                                         <span className={`text-[10px] font-bold mt-1 uppercase hidden md:block ${bank.status === 'published' ? 'text-green-600' : 'text-slate-400'}`}>
-                                                            {bank.status === 'published' ? 'Active' : 'Disabled'}
+                                                            {bank.status === 'published' ? 'Published' : bank.status === 'draft' ? 'Draft (hidden)' : 'Disabled'}
                                                         </span>
                                                     </div>
                                                 </div>
@@ -1080,7 +1238,23 @@ return (
                                                 {user.lastActive ? new Date(user.lastActive).toLocaleDateString() : 'Never'}
                                             </td>
                                             <td className="px-6 py-4 text-right">
-                                                <div className="flex justify-end items-center gap-3">
+                                                <div className="flex flex-wrap justify-end items-center gap-3">
+                                                    <button
+                                                        onClick={() => handleDownloadStudentProgress(user, 'word')}
+                                                        disabled={downloadingReport?.id === user._id}
+                                                        className="text-indigo-600 font-bold hover:underline text-xs disabled:opacity-50"
+                                                        title="Download Word progress report"
+                                                    >
+                                                        Word
+                                                    </button>
+                                                    <button
+                                                        onClick={() => handleDownloadStudentProgress(user, 'pdf')}
+                                                        disabled={downloadingReport?.id === user._id}
+                                                        className="text-indigo-600 font-bold hover:underline text-xs disabled:opacity-50"
+                                                        title="Download PDF progress report"
+                                                    >
+                                                        PDF
+                                                    </button>
                                                     <button onClick={() => setEditingStudent(user)} className="text-teal-600 font-bold hover:underline text-xs flex items-center gap-1">
                                                         <Edit size={13} /> Edit
                                                     </button>
@@ -1141,7 +1315,21 @@ return (
                                             </div>
                                         </div>
 
-                                        <div className="flex justify-end items-center gap-3 pt-2 border-t border-slate-50">
+                                        <div className="flex flex-wrap justify-end items-center gap-3 pt-2 border-t border-slate-50">
+                                            <button
+                                                onClick={() => handleDownloadStudentProgress(user, 'word')}
+                                                disabled={downloadingReport?.id === user._id}
+                                                className="text-indigo-600 font-bold hover:underline text-xs p-1 disabled:opacity-50"
+                                            >
+                                                Word report
+                                            </button>
+                                            <button
+                                                onClick={() => handleDownloadStudentProgress(user, 'pdf')}
+                                                disabled={downloadingReport?.id === user._id}
+                                                className="text-indigo-600 font-bold hover:underline text-xs p-1 disabled:opacity-50"
+                                            >
+                                                PDF report
+                                            </button>
                                             <button onClick={() => setEditingStudent(user)} className="text-teal-600 font-bold hover:underline text-xs p-1 flex items-center gap-1">
                                                 <Edit size={13} /> Edit Course
                                             </button>
@@ -1175,6 +1363,12 @@ return (
                                 className={`px-6 py-2 rounded-lg text-sm font-bold transition-all ${requestType === 'reattempt' ? 'bg-white text-[#C2410C] shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
                             >
                                 Re-attempts ({reattemptRequests.filter(r => r.status === 'pending').length})
+                            </button>
+                            <button
+                                onClick={() => setRequestType('enquiries')}
+                                className={`px-6 py-2 rounded-lg text-sm font-bold transition-all ${requestType === 'enquiries' ? 'bg-white text-[#C2410C] shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
+                            >
+                                Enquiries ({enquiries.length})
                             </button>
                         </div>
 
@@ -1268,7 +1462,7 @@ return (
                                         )}
                                     </div>
                                 </>
-                            ) : (
+                            ) : requestType === 'reattempt' ? (
                                 <>
                                     {/* DESKTOP VIEW */}
                                     <div className="hidden md:block overflow-x-auto">
@@ -1341,6 +1535,25 @@ return (
                                         )}
                                     </div>
                                 </>
+                            ) : (
+                                <div className="divide-y divide-slate-100">
+                                    {enquiries.length > 0 ? enquiries.map((enquiry) => (
+                                        <article key={enquiry._id} className="p-5 md:p-6">
+                                            <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2 mb-3">
+                                                <div>
+                                                    <p className="font-bold text-slate-900">{enquiry.name}</p>
+                                                    <a href={`tel:${enquiry.phone}`} className="text-sm text-blue-700 hover:underline">{enquiry.phone}</a>
+                                                </div>
+                                                <time className="text-xs text-slate-400">
+                                                    {new Date(enquiry.createdAt).toLocaleString()}
+                                                </time>
+                                            </div>
+                                            <p className="text-sm text-slate-600 whitespace-pre-wrap break-words">{enquiry.message}</p>
+                                        </article>
+                                    )) : (
+                                        <p className="p-10 text-center text-slate-400 font-medium italic">No enquiries received yet</p>
+                                    )}
+                                </div>
                             )}
                         </div>
                     </div>
@@ -1503,9 +1716,6 @@ return (
             {activeTab === 'Videos' && (
                 <VideoManagement API_URL={API_URL} />
             )}
-
-
-
 
             {/* Modals */}
             {isUploadModalOpen && (
@@ -1676,6 +1886,21 @@ return (
                     }}
                 />
             )}
+            {showCombineModal && (
+                <CombinePapersModal
+                    papers={questionBanks.filter(bank => selectedPaperIds.includes(bank._id || bank.id))}
+                    categories={categories}
+                    defaultCategory={selectedVaultCategory}
+                    defaultBatch={selectedVaultBatch}
+                    onClose={() => setShowCombineModal(false)}
+                    onSuccess={(newBank) => {
+                        setShowCombineModal(false);
+                        setSelectedPaperIds([]);
+                        fetchAllData();
+                        if (newBank) setEditingBank(newBank);
+                    }}
+                />
+            )}
             {statsBank && (
                 <QuestionBankStatsModal
                     bank={statsBank}
@@ -1705,6 +1930,160 @@ const OverviewCard = ({ icon, value, label }) => (
         <p className="text-xs font-bold text-slate-400 uppercase tracking-widest">{label}</p>
     </div>
 );
+
+const CombinePapersModal = ({ papers, categories = [], defaultCategory, defaultBatch, onClose, onSuccess }) => {
+    const getCatName = (cat) => typeof cat === 'string' ? cat : (cat?.name || '');
+    const getCatBatches = (catName) => {
+        const found = categories.find(c => getCatName(c) === catName);
+        return (found && typeof found === 'object' && Array.isArray(found.batches)) ? found.batches : [];
+    };
+
+    const sourceTitles = papers.map(p => p.title).filter(Boolean);
+    const suggestedTitle = sourceTitles.length ? `${sourceTitles.slice(0, 3).join(' + ')}${sourceTitles.length > 3 ? ' + more' : ''}` : 'Combined Question Paper';
+    const totalQuestions = papers.reduce((sum, paper) => {
+        const count = paper.questionsCount || (Array.isArray(paper.questions) ? paper.questions.length : 0);
+        return sum + (Number(count) || 0);
+    }, 0);
+    const totalDuration = papers.reduce((sum, paper) => sum + (Number(paper.duration) || 0), 0) || 60;
+
+    const [title, setTitle] = useState(suggestedTitle);
+    const [description, setDescription] = useState('');
+    const [difficulty, setDifficulty] = useState(papers[0]?.difficulty || 'Medium');
+    const [duration, setDuration] = useState(totalDuration);
+    const [status, setStatus] = useState('published');
+    const [negativeMarking, setNegativeMarking] = useState(papers.some(p => p.negativeMarking));
+    const [targetCategory, setTargetCategory] = useState(defaultCategory || getCatName(categories[0]) || 'Both');
+    const [targetBatch, setTargetBatch] = useState(defaultBatch && defaultBatch !== 'All' ? defaultBatch : 'All');
+    const [loading, setLoading] = useState(false);
+
+    const availableBatches = getCatBatches(targetCategory);
+
+    const handleSubmit = async (e) => {
+        e.preventDefault();
+        if (papers.length < 2) return alert('Select at least two question papers.');
+        if (!title.trim()) return alert('Enter a title for the combined paper.');
+        setLoading(true);
+        try {
+            const token = localStorage.getItem('token');
+            const res = await axios.post(`${API_URL}/api/admin/question-banks/combine`, {
+                ids: papers.map(p => p._id || p.id),
+                title: title.trim(),
+                description,
+                difficulty,
+                category: [targetCategory],
+                batches: [targetBatch || 'All'],
+                duration: Number(duration) || 60,
+                negativeMarking,
+                status
+            }, {
+                headers: { Authorization: `Bearer ${token}` }
+            });
+            alert(`Combined ${papers.length} papers into one (${res.data.questionsCount || totalQuestions} questions). The paper is ${status === 'published' ? 'published and visible to eligible students' : 'saved as a draft'}.`);
+            onSuccess(res.data.bank);
+        } catch (err) {
+            alert(err.response?.data?.message || 'Failed to combine question papers');
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    return (
+        <div className="fixed inset-0 bg-black/60 z-[90] flex items-center justify-center p-4 backdrop-blur-sm">
+            <div className="bg-white rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-2xl p-6 relative">
+                <button onClick={onClose} className="absolute top-4 right-4 p-1.5 rounded-full hover:bg-slate-100 text-slate-400">
+                    <X size={18} />
+                </button>
+                <div className="flex items-center gap-3 mb-4">
+                    <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+                        <Layers size={20} />
+                    </div>
+                    <div>
+                        <h3 className="text-lg font-serif font-bold text-slate-800">Combine question papers</h3>
+                        <p className="text-xs text-slate-500">{papers.length} papers · about {totalQuestions} questions</p>
+                    </div>
+                </div>
+                <ul className="mb-4 max-h-28 overflow-y-auto rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 text-xs text-slate-600 space-y-1">
+                    {papers.map(paper => (
+                        <li key={paper._id || paper.id} className="truncate">• {paper.title}</li>
+                    ))}
+                </ul>
+                <form onSubmit={handleSubmit} className="space-y-3">
+                    <div>
+                        <label className="block text-xs font-bold text-slate-600 uppercase tracking-wider mb-1">New paper title</label>
+                        <input
+                            required
+                            value={title}
+                            onChange={e => setTitle(e.target.value)}
+                            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                        />
+                    </div>
+                    <div>
+                        <label className="block text-xs font-bold text-slate-600 uppercase tracking-wider mb-1">Description</label>
+                        <textarea
+                            value={description}
+                            onChange={e => setDescription(e.target.value)}
+                            placeholder="Describe the combined paper"
+                            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm min-h-[72px] resize-y focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                        />
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                        <div>
+                            <label className="block text-xs font-bold text-slate-600 uppercase tracking-wider mb-1">Difficulty</label>
+                            <select value={difficulty} onChange={e => setDifficulty(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white">
+                                <option>Easy</option>
+                                <option>Medium</option>
+                                <option>Hard</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label className="block text-xs font-bold text-slate-600 uppercase tracking-wider mb-1">Duration (min)</label>
+                            <input type="number" min="1" value={duration} onChange={e => setDuration(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+                        </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                        <div>
+                            <label className="block text-xs font-bold text-slate-600 uppercase tracking-wider mb-1">Category</label>
+                            <select
+                                value={targetCategory}
+                                onChange={e => { setTargetCategory(e.target.value); setTargetBatch('All'); }}
+                                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white"
+                            >
+                                {categories.map(c => {
+                                    const name = getCatName(c);
+                                    return <option key={name} value={name}>{name}</option>;
+                                })}
+                            </select>
+                        </div>
+                        <div>
+                            <label className="block text-xs font-bold text-slate-600 uppercase tracking-wider mb-1">Batch</label>
+                            <select value={targetBatch} onChange={e => setTargetBatch(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white">
+                                <option value="All">All Batches</option>
+                                {availableBatches.map(b => <option key={b} value={b}>{b}</option>)}
+                            </select>
+                        </div>
+                    </div>
+                    <div>
+                        <label className="block text-xs font-bold text-slate-600 uppercase tracking-wider mb-1">Save as</label>
+                        <select value={status} onChange={e => setStatus(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white">
+                            <option value="draft">Draft (hidden until you publish)</option>
+                            <option value="published">Published</option>
+                        </select>
+                    </div>
+                    <label className="flex items-center gap-2 text-sm text-slate-700">
+                        <input type="checkbox" checked={negativeMarking} onChange={e => setNegativeMarking(e.target.checked)} className="w-4 h-4 accent-indigo-600" />
+                        Negative marking
+                    </label>
+                    <div className="flex gap-2 pt-2">
+                        <button type="button" onClick={onClose} className="flex-1 py-2.5 rounded-xl border border-slate-200 text-slate-600 font-bold text-xs hover:bg-slate-50">Cancel</button>
+                        <button type="submit" disabled={loading || papers.length < 2} className="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs disabled:opacity-50">
+                            {loading ? 'Combining...' : 'Create combined paper'}
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    );
+};
 
 const DuplicateQuestionBankModal = ({ bank, categories = [], onClose, onSuccess }) => {
     const getCatName = (cat) => typeof cat === 'string' ? cat : (cat?.name || '');
@@ -1886,6 +2265,7 @@ const UploadModal = ({ onClose, onSuccess, onAuthError, defaultCategory, categor
 
     const [formData, setFormData] = useState(draft?.formData || {
         title: '',
+        description: '',
         difficulty: 'Easy',
         category: defaultCategory ? [defaultCategory] : ['Both'],
         batches: ['All'],
@@ -1899,7 +2279,7 @@ const UploadModal = ({ onClose, onSuccess, onAuthError, defaultCategory, categor
         activeSelectedCats.flatMap(cat => getCatBatches(cat))
     ));
     const [questions, setQuestions] = useState(draft?.questions || [
-        { question: '', options: ['', '', '', ''], answer: null }
+        { question: '', description: '', options: ['', '', '', ''], answer: null }
     ]);
     const [loading, setLoading] = useState(false);
     const [autoSaveStatus, setAutoSaveStatus] = useState(draft ? `Restored draft from ${new Date(draft.savedAt).toLocaleTimeString()}` : 'Auto-save ON');
@@ -1932,7 +2312,13 @@ const UploadModal = ({ onClose, onSuccess, onAuthError, defaultCategory, categor
 
 
     const handleAddQuestion = () => {
-        setQuestions([...questions, { question: '', options: ['', '', '', ''], answer: null, image: null, imagePreview: null }]);
+        setQuestions([...questions, { question: '', description: '', options: ['', '', '', ''], answer: null, image: null, imagePreview: null }]);
+    };
+
+    const handleInsertQuestion = (index) => {
+        const updatedQuestions = [...questions];
+        updatedQuestions.splice(index, 0, { question: '', description: '', options: ['', '', '', ''], answer: null, image: null, imagePreview: null });
+        setQuestions(updatedQuestions);
     };
 
     const handleRemoveQuestion = (index) => {
@@ -1967,6 +2353,7 @@ const UploadModal = ({ onClose, onSuccess, onAuthError, defaultCategory, categor
         setLoading(true);
         const data = new FormData();
         data.append('title', formData.title);
+        data.append('description', formData.description || '');
         data.append('difficulty', formData.difficulty);
         data.append('category', formData.category);
         data.append('negativeMarking', formData.negativeMarking);
@@ -1982,6 +2369,7 @@ const UploadModal = ({ onClose, onSuccess, onAuthError, defaultCategory, categor
             }
             return {
                 question: q.question,
+                description: q.description || '',
                 options: q.options,
                 answer: q.answer
             };
@@ -2027,6 +2415,7 @@ const UploadModal = ({ onClose, onSuccess, onAuthError, defaultCategory, categor
         setLoading(true);
         const data = new FormData();
         data.append('title', formData.title);
+        data.append('description', formData.description || '');
         data.append('difficulty', formData.difficulty);
         data.append('category', Array.isArray(formData.category) ? formData.category.join(',') : formData.category);
         data.append('batches', Array.isArray(formData.batches) ? formData.batches.join(',') : (formData.batches || 'All'));
@@ -2040,6 +2429,7 @@ const UploadModal = ({ onClose, onSuccess, onAuthError, defaultCategory, categor
             }
             return {
                 question: q.question,
+                description: q.description || '',
                 options: q.options,
                 answer: q.answer
             };
@@ -2091,7 +2481,7 @@ const UploadModal = ({ onClose, onSuccess, onAuthError, defaultCategory, categor
                 <div className="flex-1 overflow-y-auto p-6">
                     <form id="upload-form" onSubmit={handleSubmit} className="space-y-6">
                         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 bg-slate-50 p-4 rounded-xl border border-slate-200">
-                            <div>
+                            <div className="md:col-span-2 lg:col-span-4">
                                 <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Title</label>
                                 <input
                                     required
@@ -2100,6 +2490,15 @@ const UploadModal = ({ onClose, onSuccess, onAuthError, defaultCategory, categor
                                     placeholder="e.g., Annual Exam"
                                     value={formData.title}
                                     onChange={e => setFormData({ ...formData, title: e.target.value })}
+                                />
+                            </div>
+                            <div className="md:col-span-2 lg:col-span-4">
+                                <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Description</label>
+                                <textarea
+                                    className="w-full px-4 py-2 rounded-lg border border-gray-200 focus:outline-none focus:ring-2 focus:ring-[#C2410C]/20 text-sm min-h-[72px] resize-y"
+                                    placeholder="Describe this question paper, topics covered, or instructions"
+                                    value={formData.description || ''}
+                                    onChange={e => setFormData({ ...formData, description: e.target.value })}
                                 />
                             </div>
                             <div>
@@ -2241,13 +2640,29 @@ const UploadModal = ({ onClose, onSuccess, onAuthError, defaultCategory, categor
                             <div className="space-y-4">
                                 {questions.map((q, qIdx) => (
                                     <div key={qIdx} className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm relative group animate-in slide-in-from-top-2">
-                                        <button
-                                            type="button"
-                                            onClick={() => handleRemoveQuestion(qIdx)}
-                                            className="absolute -right-2 -top-2 bg-white border border-slate-200 p-1.5 rounded-full text-slate-400 hover:text-red-500 shadow-sm opacity-0 group-hover:opacity-100 transition-all"
-                                        >
-                                            <Trash2 size={14} />
-                                        </button>
+                                        <div className="flex items-center justify-between mb-3">
+                                            <span className="text-[10px] font-bold text-slate-700 bg-slate-100 px-2 py-0.5 rounded-md">
+                                                Question {qIdx + 1}
+                                            </span>
+                                            <div className="flex items-center gap-1">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleInsertQuestion(qIdx)}
+                                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 transition-colors"
+                                                    title={`Insert a new question before Question ${qIdx + 1}`}
+                                                >
+                                                    <Plus size={12} /> Insert before
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleRemoveQuestion(qIdx)}
+                                                    className="p-1.5 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-50 transition-colors"
+                                                    title="Remove Question"
+                                                >
+                                                    <Trash2 size={14} />
+                                                </button>
+                                            </div>
+                                        </div>
 
                                         <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
                                             {/* Text Content */}
@@ -2259,6 +2674,15 @@ const UploadModal = ({ onClose, onSuccess, onAuthError, defaultCategory, categor
                                                         placeholder={`Enter question ${qIdx + 1} content...`}
                                                         value={q.question}
                                                         onChange={e => handleQuestionChange(qIdx, 'question', e.target.value)}
+                                                    />
+                                                </div>
+                                                <div>
+                                                    <label className="text-[10px] font-bold text-slate-400 uppercase block mb-1">Description (optional)</label>
+                                                    <textarea
+                                                        className="w-full px-4 py-2 rounded-lg border border-gray-200 focus:outline-none focus:ring-2 focus:ring-[#C2410C]/20 text-sm h-16 resize-y"
+                                                        placeholder="Explanation or extra notes for this question"
+                                                        value={q.description || ''}
+                                                        onChange={e => handleQuestionChange(qIdx, 'description', e.target.value)}
                                                     />
                                                 </div>
 
@@ -2395,6 +2819,12 @@ const EditModal = ({ bank, onClose, onSuccess }) => {
 
     const handleAddQuestion = () => {
         setQuestions([...questions, { question: '', options: ['', '', '', ''], answer: null }]);
+    };
+
+    const handleInsertQuestion = (index) => {
+        const updatedQuestions = [...questions];
+        updatedQuestions.splice(index, 0, { question: '', options: ['', '', '', ''], answer: null });
+        setQuestions(updatedQuestions);
     };
 
     const handleRemoveQuestion = (index) => {
@@ -2589,13 +3019,29 @@ const EditModal = ({ bank, onClose, onSuccess }) => {
                             <div className="space-y-4">
                                 {questions.map((q, qIdx) => (
                                     <div key={qIdx} className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm relative group animate-in slide-in-from-top-2">
-                                        <button
-                                            type="button"
-                                            onClick={() => handleRemoveQuestion(qIdx)}
-                                            className="absolute -right-2 -top-2 bg-white border border-slate-200 p-1.5 rounded-full text-slate-400 hover:text-red-500 shadow-sm opacity-0 group-hover:opacity-100 transition-all"
-                                        >
-                                            <Trash2 size={14} />
-                                        </button>
+                                        <div className="flex items-center justify-between mb-3">
+                                            <span className="text-[10px] font-bold text-slate-700 bg-slate-100 px-2 py-0.5 rounded-md">
+                                                Question {qIdx + 1}
+                                            </span>
+                                            <div className="flex items-center gap-1">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleInsertQuestion(qIdx)}
+                                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 transition-colors"
+                                                    title={`Insert a new question before Question ${qIdx + 1}`}
+                                                >
+                                                    <Plus size={12} /> Insert before
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleRemoveQuestion(qIdx)}
+                                                    className="p-1.5 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-50 transition-colors"
+                                                    title="Remove Question"
+                                                >
+                                                    <Trash2 size={14} />
+                                                </button>
+                                            </div>
+                                        </div>
 
                                         <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
                                             {/* Text Content */}
@@ -3140,7 +3586,30 @@ const QuestionBankStatsModal = ({ bank, data, loading, onClose, setAnalyzingAtte
                     ) : (
                         <div className="space-y-3">
                             <h4 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest px-1 mb-2">Student Attempts ({uniqueAttempts.length})</h4>
-                            {uniqueAttempts.length > 0 ? uniqueAttempts.map((a, i) => (
+                            {uniqueAttempts.length > 0 ? uniqueAttempts.map((a, i) => {
+                                const totalQuestions = data.questions?.length || a.answers?.length || 0;
+                                const correctAnswers = a.correctAnswers?.length
+                                    ? a.correctAnswers
+                                    : (data.questions || []).map(question => question.answer);
+                                const answeredCount = (a.answers || []).filter(answer => (
+                                    answer !== null && answer !== undefined && answer !== ''
+                                )).length;
+                                const correctCount = (a.answers || []).reduce((count, answer, index) => (
+                                    answer !== null && answer !== undefined && answer !== ''
+                                        && Number(answer) === Number(correctAnswers[index])
+                                        ? count + 1
+                                        : count
+                                ), 0);
+                                const wrongCount = answeredCount - correctCount;
+                                const negativeMarking = a.negativeMarking !== undefined
+                                    ? a.negativeMarking
+                                    : data.negativeMarking;
+                                const penaltyMarks = negativeMarking ? wrongCount * 0.25 : 0;
+                                const netMarks = correctCount - penaltyMarks;
+                                const displayedScore = totalQuestions > 0
+                                    ? Number(((netMarks / totalQuestions) * 100).toPrecision(12))
+                                    : a.score;
+                                return (
                                 <div key={i} className="flex flex-col sm:flex-row justify-between items-start sm:items-center p-4 rounded-xl border border-slate-100 bg-white hover:border-orange-100 transition-colors gap-4">
                                     <div className="flex items-center gap-3 md:gap-4">
                                         <div className="w-10 h-10 rounded-full bg-orange-50 flex items-center justify-center text-orange-600 font-bold shrink-0">
@@ -3154,10 +3623,13 @@ const QuestionBankStatsModal = ({ bank, data, loading, onClose, setAnalyzingAtte
                                     <div className="text-left sm:text-right w-full sm:w-auto border-t sm:border-t-0 pt-3 sm:pt-0 border-slate-50">
                                         <div className="flex items-center gap-2 justify-start sm:justify-end mb-1">
                                             <span className="text-[10px] md:text-xs font-bold text-slate-400 uppercase">Latest Score:</span>
-                                            <span className={`px-2 py-0.5 rounded text-[10px] font-black ${a.score >= 50 ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
-                                                {a.score}% {data.questions && data.questions.length > 0 && `(${Math.round((a.score / 100) * data.questions.length)}/${data.questions.length})`}
+                                            <span className={`px-2 py-0.5 rounded text-[10px] font-black ${displayedScore >= 50 ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
+                                                {formatReportScore(displayedScore)}% ({formatReportScore(netMarks)}/{totalQuestions})
                                             </span>
                                         </div>
+                                        <p className="text-[10px] font-medium text-red-600 mb-2">
+                                            {correctCount} correct, {wrongCount} wrong{negativeMarking ? `, −${formatReportScore(penaltyMarks)} marks penalty` : ''}
+                                        </p>
                                         <p className="text-[10px] font-medium text-slate-500 mb-2">{new Date(a.date).toLocaleString()}</p>
                                         <button 
                                             onClick={() => setAnalyzingAttempt(a)}
@@ -3167,7 +3639,8 @@ const QuestionBankStatsModal = ({ bank, data, loading, onClose, setAnalyzingAtte
                                         </button>
                                     </div>
                                 </div>
-                            )) : (
+                                );
+                            }) : (
                                 <div className="text-center py-10 text-slate-400 italic">No attempts made yet.</div>
                             )}
                         </div>

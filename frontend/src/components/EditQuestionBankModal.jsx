@@ -34,6 +34,7 @@ const EditQuestionBankModal = ({ bank, categories: propCategories, onClose, onSu
 
     const [formData, setFormData] = useState({
         title: bank.title || '',
+        description: bank.description || '',
         difficulty: bank.difficulty || 'Easy',
         category: Array.isArray(bank.category) ? bank.category : (bank.category ? [bank.category] : ['Both']),
         batches: Array.isArray(bank.batches) ? bank.batches : (bank.batches ? [bank.batches] : ['All']),
@@ -70,6 +71,7 @@ const EditQuestionBankModal = ({ bank, categories: propCategories, onClose, onSu
         try {
             const data = new FormData();
             data.append('title', formData.title);
+            data.append('description', formData.description || '');
             data.append('difficulty', formData.difficulty);
             data.append('category', Array.isArray(formData.category) ? formData.category.join(',') : formData.category);
             data.append('batches', Array.isArray(formData.batches) ? formData.batches.join(',') : (formData.batches || 'All'));
@@ -78,6 +80,7 @@ const EditQuestionBankModal = ({ bank, categories: propCategories, onClose, onSu
             data.append('status', formData.status);
             const questionsToSave = questions.map(q => ({
                 question: q.question,
+                description: q.description || '',
                 options: q.options,
                 answer: q.answer,
                 filename: q.filename,
@@ -110,8 +113,16 @@ const EditQuestionBankModal = ({ bank, categories: propCategories, onClose, onSu
     const handleAddQuestion = () => {
         setQuestions(prev => [
             ...prev,
-            { question: '', options: ['', '', '', ''], answer: null }
+            { question: '', description: '', options: ['', '', '', ''], answer: null }
         ]);
+    };
+
+    const handleInsertQuestion = (index) => {
+        setQuestions(prev => {
+            const updated = [...prev];
+            updated.splice(index, 0, { question: '', description: '', options: ['', '', '', ''], answer: null });
+            return updated;
+        });
     };
 
     const handleRemoveQuestion = (index) => {
@@ -145,6 +156,7 @@ const EditQuestionBankModal = ({ bank, categories: propCategories, onClose, onSu
 
         const data = new FormData();
         data.append('title', formData.title);
+        data.append('description', formData.description || '');
         data.append('difficulty', formData.difficulty);
         data.append('category', Array.isArray(formData.category) ? formData.category.join(',') : formData.category);
         data.append('batches', Array.isArray(formData.batches) ? formData.batches.join(',') : (formData.batches || 'All'));
@@ -158,6 +170,7 @@ const EditQuestionBankModal = ({ bank, categories: propCategories, onClose, onSu
             }
             return {
                 question: q.question,
+                description: q.description || '',
                 options: q.options,
                 answer: q.answer,
                 filename: q.filename,
@@ -228,7 +241,7 @@ const EditQuestionBankModal = ({ bank, categories: propCategories, onClose, onSu
                     <form id="edit-qb-form" onSubmit={handleSubmit} className="space-y-6">
                         {/* Paper Metadata Settings */}
                         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 bg-slate-50 p-4 rounded-xl border border-slate-200">
-                            <div className="md:col-span-2 lg:col-span-1">
+                            <div className="md:col-span-2 lg:col-span-3">
                                 <label className="block text-xs font-bold text-slate-600 uppercase tracking-wider mb-1">
                                     Paper Title
                                 </label>
@@ -238,6 +251,17 @@ const EditQuestionBankModal = ({ bank, categories: propCategories, onClose, onSu
                                     className="w-full px-3 py-2 rounded-lg border border-gray-300 focus:outline-none focus:ring-2 focus:ring-blue-600/20 text-sm font-medium"
                                     value={formData.title}
                                     onChange={e => setFormData({ ...formData, title: e.target.value })}
+                                />
+                            </div>
+                            <div className="md:col-span-2 lg:col-span-3">
+                                <label className="block text-xs font-bold text-slate-600 uppercase tracking-wider mb-1">
+                                    Paper Description
+                                </label>
+                                <textarea
+                                    className="w-full px-3 py-2 rounded-lg border border-gray-300 focus:outline-none focus:ring-2 focus:ring-blue-600/20 text-sm min-h-[72px] resize-y"
+                                    placeholder="What this question paper covers, instructions, or notes for students"
+                                    value={formData.description}
+                                    onChange={e => setFormData({ ...formData, description: e.target.value })}
                                 />
                             </div>
 
@@ -427,14 +451,24 @@ const EditQuestionBankModal = ({ bank, categories: propCategories, onClose, onSu
                                                 <span className="text-xs font-bold text-blue-700 bg-blue-50 px-2.5 py-0.5 rounded-md">
                                                     Question {qIdx + 1}
                                                 </span>
-                                                <button
-                                                    type="button"
-                                                    onClick={() => handleRemoveQuestion(qIdx)}
-                                                    className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors"
-                                                    title="Remove Question"
-                                                >
-                                                    <Trash2 size={16} />
-                                                </button>
+                                                <div className="flex items-center gap-1">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleInsertQuestion(qIdx)}
+                                                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 transition-colors"
+                                                        title={`Insert a new question before Question ${qIdx + 1}`}
+                                                    >
+                                                        <Plus size={13} /> Insert before
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleRemoveQuestion(qIdx)}
+                                                        className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors"
+                                                        title="Remove Question"
+                                                    >
+                                                        <Trash2 size={16} />
+                                                    </button>
+                                                </div>
                                             </div>
 
                                             <div className="space-y-3">
@@ -447,6 +481,17 @@ const EditQuestionBankModal = ({ bank, categories: propCategories, onClose, onSu
                                                         placeholder={`Enter Question ${qIdx + 1}...`}
                                                         value={q.question || ''}
                                                         onChange={e => handleQuestionChange(qIdx, 'question', e.target.value)}
+                                                    />
+                                                </div>
+                                                <div>
+                                                    <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">
+                                                        Description / Explanation (Optional)
+                                                    </label>
+                                                    <textarea
+                                                        className="w-full px-3 py-2 rounded-lg border border-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-600/20 text-sm min-h-[56px] resize-y text-slate-700"
+                                                        placeholder="Add a short description or explanation for this question"
+                                                        value={q.description || ''}
+                                                        onChange={e => handleQuestionChange(qIdx, 'description', e.target.value)}
                                                     />
                                                 </div>
 

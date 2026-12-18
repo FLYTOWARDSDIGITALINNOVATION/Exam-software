@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   BookOpen, User, Award, Flame, Clock,
-  Calendar, FileText, ArrowRight, Copy, Edit, Trash2, Eye, Video, Play
+  FileText, ArrowRight, Copy, Edit, Trash2, Eye, Video, Play
 } from 'lucide-react';
 import DashboardLayout from '../components/Layout/DashboardLayout';
 import EditQuestionBankModal from '../components/EditQuestionBankModal';
@@ -406,16 +406,14 @@ const Dashboard = () => {
                           ))}
                         </div>
 
-                        {!isFacultyUser && (exam.hasAttempted || exam.requestStatus ? (
+                        {!isFacultyUser && (exam.hasAttempted || exam.requestStatus) && (
                           <div className="flex flex-col items-end">
                             {exam.hasAttempted && <span className="bg-green-100 text-green-700 text-[10px] font-bold px-2 py-1 rounded-lg uppercase tracking-wider mb-1">Attempted</span>}
                             {exam.requestStatus === 'pending' && <span className="bg-orange-100 text-orange-600 text-[10px] font-bold px-2 py-1 rounded-lg uppercase tracking-wider animate-pulse">Re-attempt Pending</span>}
                             {exam.requestStatus === 'rejected' && <span className="bg-red-100 text-red-600 text-[10px] font-bold px-2 py-1 rounded-lg uppercase tracking-wider">Re-attempt Rejected</span>}
                             {exam.requestStatus === 'approved' && <span className="bg-blue-100 text-blue-600 text-[10px] font-bold px-2 py-1 rounded-lg uppercase tracking-wider">Re-attempt Approved</span>}
                           </div>
-                        ) : (
-                          <Calendar className="text-gray-300" size={20} />
-                        ))}
+                        )}
 
                         {isFacultyUser && (
                           <span className="text-xs text-slate-400 font-medium">
@@ -424,12 +422,14 @@ const Dashboard = () => {
                         )}
                       </div>
 
-                      <h4 className="text-xl font-bold text-slate-900 mb-3 group-hover:text-blue-900 transition-colors">
+                      <h4 className="text-xl font-bold text-slate-900 mb-2 group-hover:text-blue-900 transition-colors">
                         {exam.title}
                       </h4>
+                      {exam.description ? (
+                        <p className="text-sm text-slate-500 mb-3 line-clamp-2">{exam.description}</p>
+                      ) : null}
 
                       <div className="flex flex-wrap gap-y-2 gap-x-4 lg:gap-x-6 text-sm text-gray-500 mb-6">
-                        <div className="flex items-center gap-1.5"><Calendar size={14} className="text-blue-700" /> {new Date(exam.createdAt || Date.now()).toLocaleDateString()}</div>
                         <div className="flex items-center gap-1.5"><Clock size={14} className="text-blue-700" /> {exam.duration || 60} mins</div>
                         <div className="text-gray-500 font-semibold">{exam.questionsCount || (exam.questions ? exam.questions.length : 0)} Qs</div>
                       </div>

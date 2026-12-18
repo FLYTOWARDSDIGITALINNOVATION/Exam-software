@@ -17,13 +17,12 @@ const steps = [
 const StudentRegister = () => {
     const [currentStep, setCurrentStep] = useState(1);
     const [categoriesData, setCategoriesData] = useState([
-        { name: 'MRB', batches: ['Batch 1', 'Batch 2'] },
-        { name: 'AIAPGET', batches: ['Batch 1', 'Batch 2'] },
-        { name: 'Crash Course', batches: ['Batch 1'] }
+        { name: 'MRB' },
+        { name: 'AIAPGET' },
+        { name: 'Crash Course' }
     ]);
     const [formData, setFormData] = useState({
-        category: 'MRB',
-        batch: 'Batch 1'
+        category: 'MRB'
     });
     const navigate = useNavigate();
 
@@ -40,23 +39,14 @@ const StudentRegister = () => {
                     setCategoriesData(filtered);
                     const firstCat = filtered[0];
                     const firstCatName = typeof firstCat === 'string' ? firstCat : firstCat.name;
-                    const firstCatBatches = (typeof firstCat === 'object' && Array.isArray(firstCat.batches) && firstCat.batches.length > 0) ? firstCat.batches : ['All'];
                     setFormData(prev => ({
                         ...prev,
-                        category: prev.category || firstCatName,
-                        batch: prev.batch || firstCatBatches[0]
+                        category: prev.category || firstCatName
                     }));
                 }
             })
             .catch(() => {});
     }, []);
-
-    const currentCatBatches = () => {
-        const found = categoriesData.find(c => getCatName(c) === formData.category);
-        return (found && typeof found === 'object' && Array.isArray(found.batches) && found.batches.length > 0)
-            ? found.batches
-            : ['All'];
-    };
 
     const handleChange = (e) => {
         setFormData({ ...formData, [e.target.name]: e.target.value });
@@ -130,20 +120,12 @@ const StudentRegister = () => {
                                 name="category"
                                 options={categoriesData.map(getCatName)}
                                 value={formData.category}
-                                onChange={(e) => {
-                                    const newCat = e.target.value;
-                                    const found = categoriesData.find(c => getCatName(c) === newCat);
-                                    const bList = (found && typeof found === 'object' && Array.isArray(found.batches) && found.batches.length > 0) ? found.batches : ['All'];
-                                    setFormData({ ...formData, category: newCat, batch: bList[0] || 'All' });
-                                }}
+                                onChange={(e) => setFormData({ ...formData, category: e.target.value })}
                             />
-                            <Select
-                                label={`Assigned Batch (${formData.category})`}
-                                name="batch"
-                                options={currentCatBatches()}
-                                value={formData.batch}
-                                onChange={handleChange}
-                            />
+                            <div className="md:col-span-2 flex items-start gap-2 rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-xs text-slate-500">
+                                <span className="text-slate-400">ℹ️</span>
+                                <span>Your batch will be assigned by the admin after your account is approved.</span>
+                            </div>
                             <Input label="Register Number" name="regNo" placeholder="REG-2024-001" onChange={handleChange} required />
                         </div>
                     </div>
