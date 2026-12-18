@@ -10,7 +10,7 @@ The backend is now consolidated into a single file for simplicity.
 
 1. Navigate to the `backend` folder:
    ```bash
-   cd siddha/backend
+   cd backend
    ```
 2. Install dependencies (if not already done):
    ```bash
@@ -18,12 +18,11 @@ The backend is now consolidated into a single file for simplicity.
    ```
 3. Start the server:
    ```bash
-   node server.js
-   ```
-   *or*
-   ```bash
    npm start
    ```
+   The API, including `POST /api/auth/login`, is served at `http://localhost:5000`.
+   Keep this terminal running while using the frontend. If login returns 404, restart
+   the backend from this repository's `backend` folder.
 
 **Note**: The server will automatically create a default Admin user if one does not exist:
 - **Email**: `admin@siddhaveda.com`
@@ -32,7 +31,7 @@ The backend is now consolidated into a single file for simplicity.
 ## Frontend Setup
 1. Navigate to the `frontend` folder:
    ```bash
-   cd siddha/frontend
+   cd frontend
    ```
 2. Install dependencies:
    ```bash

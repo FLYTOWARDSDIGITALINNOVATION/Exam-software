@@ -6,6 +6,8 @@ import AuthLayout from '../components/Layout/AuthLayout';
 import Input from '../components/ui/Input';
 import Button from '../components/ui/Button';
 
+const API_URL = process.env.REACT_APP_API_URL || (window.location.hostname === 'localhost' ? 'http://localhost:5000' : 'https://jclsiddhaacademy.in');
+
 const Login = () => {
     const navigate = useNavigate(); // Initialize navigate
     const [role, setRole] = useState('student');
@@ -30,7 +32,7 @@ const Login = () => {
         }
 
         try {
-            const response = await axios.post(`${process.env.REACT_APP_API_URL || "https://jclsiddhaacademy.in"}/api/auth/login`, { ...formData, role });
+            const response = await axios.post(`${API_URL}/api/auth/login`, { ...formData, role });
             const { token, user } = response.data;
 
             localStorage.setItem('token', token);
