@@ -64,6 +64,47 @@ export const STUDENT_FEEDBACK = [
         achievements: [
             { icon: GraduationCap, label: 'Admission', value: 'GSMC, Palayamkottai – Kuzhanthai Maruthuvam' }
         ]
+    },
+    {
+        id: 6,
+        name: 'Dr. Sindhupriya A M',
+        role: 'AIAPGET Aspirant',
+        avatar: 'SA',
+        color: 'bg-emerald-100 text-emerald-700',
+        text: 'I am happy to share that I got selected for Varma Maruthuvam at Palayamkottai Government Siddha Medical College. Your Rapid Revision Batch was extremely helpful in my preparation. The subject-wise previous year question discussions, related questions, and category-wise important topics gave us great clarity. The best part was that your test questions closely followed the actual AIAPGET pattern. Practising your tests completely changed our approach to studying and helped us attend the actual exam with confidence. Thank you so much mam, your classes played an important role in our preparation.',
+        achievements: [
+            { icon: GraduationCap, label: 'Admission', value: 'GSMC, Palayamkottai – Varma Maruthuvam' }
+        ]
+    },
+    {
+        id: 7,
+        name: 'Dr. Manoj Kumaran R',
+        role: 'AIAPGET Aspirant',
+        avatar: 'MK',
+        color: 'bg-amber-100 text-amber-700',
+        text: 'My preparation journey with JCL Academy has become more focused and effective. The concept-oriented teaching has helped me understand difficult topics with greater clarity. Regular mock tests have helped me assess my preparation, identify my weak areas, and work on improving them. The detailed previous year question paper discussions have also been extremely useful in strengthening my understanding and boosting my confidence. Thank you, JCL Academy, for making my preparation journey more structured and effective!',
+        achievements: []
+    },
+    {
+        id: 8,
+        name: 'Dr. Divya',
+        role: 'AIAPGET 2026 Aspirant',
+        avatar: 'DV',
+        color: 'bg-cyan-100 text-cyan-700',
+        text: 'I got AIR 61 in AIAPGET 2026. I joined JCL Academy for rapid revision, and it was helpful along with the discussion classes, which really gave an upper hand in preparation. Modern subjects were included, which was helpful. Thank you very much mam for your support and guidance.',
+        achievements: [
+            { icon: Trophy, label: 'AIR', value: '61' },
+            { icon: GraduationCap, label: 'Admission', value: 'NIS, Chennai – Marunthiyal' }
+        ]
+    },
+    {
+        id: 9,
+        name: 'Dr. Karthika',
+        role: 'MRB Aspirant',
+        avatar: 'KR',
+        color: 'bg-violet-100 text-violet-700',
+        text: 'Joining this coaching centre for MRB preparation has been one of the most useful decisions for me. So far, all the slip tests have been conducted exceptionally well. Each and every test is thoughtfully prepared, highly informative, and genuinely useful for exam preparation. They are not conducted just for the sake of completing a test. Every portion is covered in such a detailed and effective manner that we need to study the topics thoroughly to attend the tests confidently and score well. I have studied at several coaching centres before, but compared to all of them, I find this centre the most convenient and effective for my preparation. The study materials, systematic slip tests, and the variety of questions provided here make it much easier for me to practise and improve my knowledge. I am truly happy that I joined this coaching centre. It has made my MRB preparation much more structured, productive, and confident.',
+        achievements: []
     }
 ];
 
