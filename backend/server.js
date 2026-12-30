@@ -8,7 +8,9 @@ const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
+const bundledSampleQuestions = require('./uploads/sample_questions.json');
 const { isVideoVisibleToStudent } = require('./videoAccess');
+const { getStudentBatches, isTestVisibleToStudent } = require('./batchAccess');
 const { calculateAttemptScore } = require('./scoreCalculation');
 
 dotenv.config();
@@ -64,6 +66,42 @@ const fileFilter = (req, file, cb) => {
 
 const upload = multer({ storage, fileFilter });
 
+const profilePhotoUpload = multer({
+    storage: multer.diskStorage({
+        destination: (req, file, cb) => cb(null, uploadDir),
+        filename: (req, file, cb) => {
+            const extension = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' }[file.mimetype];
+            cb(null, `profile-${req.user.id}-${Date.now()}${extension}`);
+        }
+    }),
+    limits: { fileSize: 5 * 1024 * 1024 },
+    fileFilter: (req, file, cb) => {
+        if (['image/jpeg', 'image/png', 'image/webp'].includes(file.mimetype)) {
+            cb(null, true);
+        } else {
+            cb(new Error('Profile photo must be a JPEG, PNG, or WebP image.'), false);
+        }
+    }
+});
+
+const registrationPhotoUpload = multer({
+    storage: multer.diskStorage({
+        destination: (req, file, cb) => cb(null, uploadDir),
+        filename: (req, file, cb) => {
+            const extension = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' }[file.mimetype];
+            cb(null, `profile-registration-${Date.now()}${extension}`);
+        }
+    }),
+    limits: { fileSize: 5 * 1024 * 1024 },
+    fileFilter: (req, file, cb) => {
+        if (['image/jpeg', 'image/png', 'image/webp'].includes(file.mimetype)) {
+            cb(null, true);
+        } else {
+            cb(new Error('Profile photo must be a JPEG, PNG, or WebP image.'), false);
+        }
+    }
+});
+
 // Video & Thumbnail storage engine for media uploads
 const videoDiskStorage = multer.diskStorage({
     destination: (req, file, cb) => {
@@ -100,6 +138,8 @@ const UserSchema = new mongoose.Schema({
     role: { type: String, enum: ['student', 'faculty', 'admin'], default: 'student' },
     category: { type: String, default: 'Both' },
     batch: { type: String, default: 'All' },
+    batches: { type: [String], default: [] },
+    profilePhoto: String,
     // Student & Profile fields
     gender: String,
     dob: String,
@@ -157,11 +197,35 @@ const QuestionBankSchema = new mongoose.Schema({
     negativeMarking: { type: Boolean, default: false },
     duration: { type: Number, default: 60 }, // Duration in minutes
     status: { type: String, enum: ['draft', 'published', 'disabled'], default: 'published' },
+    isSampleTest: { type: Boolean, default: false },
     startTime: { type: Date },
     endTime: { type: Date }
 }, { timestamps: true });
 
 const QuestionBank = mongoose.model('QuestionBank', QuestionBankSchema);
+const BUNDLED_SAMPLE_TEST_ID = 'bundled-sample-test';
+
+const getAvailableSampleTest = async () => {
+    const publishedTest = await QuestionBank.findOne({
+        isSampleTest: true,
+        status: 'published',
+        'questions.0': { $exists: true }
+    })
+        .sort({ updatedAt: -1 })
+        .select('_id title description duration negativeMarking questions')
+        .lean();
+
+    if (publishedTest) return publishedTest;
+
+    return {
+        _id: BUNDLED_SAMPLE_TEST_ID,
+        title: 'Siddha Veda Sample Test',
+        description: '',
+        duration: 60,
+        negativeMarking: false,
+        questions: bundledSampleQuestions.questions
+    };
+};
 
 const CategorySchema = new mongoose.Schema({
     name: { type: String, required: true, unique: true },
@@ -249,6 +313,8 @@ const VideoSchema = new mongoose.Schema({
     thumbnail: { type: String, default: '', trim: true },
     size: { type: Number, default: 0 },
     category: { type: String, default: 'General' },
+    accessMode: { type: String, enum: ['category', 'students'], default: 'category' },
+    studentIds: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
     storageType: { type: String, enum: ['local', 'object_storage', 'external'], default: 'local' },
     uploadedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     views: { type: Number, default: 0 },
@@ -293,10 +359,24 @@ const verifyEducator = (req, res, next) => {
     });
 };
 
+const verifySampleAccess = (req, res, next) => {
+    const token = req.headers['authorization']?.split(' ')[1];
+    if (!token) return res.status(401).json({ message: 'Submit an enquiry to access the sample test' });
+    try {
+        const decoded = jwt.verify(token, JWT_SECRET);
+        if (decoded.scope !== 'sample-test') {
+            return res.status(403).json({ message: 'Invalid sample-test access' });
+        }
+        next();
+    } catch (err) {
+        return res.status(401).json({ message: 'Sample-test access has expired. Please submit an enquiry again.' });
+    }
+};
+
 // --- ROUTES ---
 
 // 1. Auth & Profile
-app.post('/api/auth/register', async (req, res) => {
+app.post('/api/auth/register', registrationPhotoUpload.single('profilePhoto'), async (req, res) => {
     try {
         const { fullName, email, password, role } = req.body;
 
@@ -324,7 +404,14 @@ app.post('/api/auth/register', async (req, res) => {
             newUser = new AdminUser({ ...req.body, password: hashedPassword, status });
         } else {
             // Students cannot choose their batch during sign-up; the admin assigns it later.
-            newUser = new User({ ...req.body, batch: 'All', password: hashedPassword, status });
+            newUser = new User({
+                ...req.body,
+                profilePhoto: req.file ? `/uploads/${req.file.filename}` : undefined,
+                batch: 'All',
+                batches: [],
+                password: hashedPassword,
+                status
+            });
         }
         await newUser.save();
 
@@ -334,7 +421,8 @@ app.post('/api/auth/register', async (req, res) => {
             role: newUser.role,
             fullName: newUser.fullName,
             category: newUser.category || 'Both',
-            batch: newUser.batch || 'All'
+            batch: newUser.batch || 'All',
+            batches: newUser.batches || []
         };
 
         if (status === 'pending') {
@@ -394,7 +482,8 @@ app.post('/api/auth/login', async (req, res) => {
             role: user.role,
             fullName: user.fullName,
             category: user.category || 'Both',
-            batch: user.batch || 'All'
+            batch: user.batch || 'All',
+            batches: user.batches?.length ? user.batches : (user.batch && user.batch !== 'All' ? [user.batch] : [])
         };
         res.json({ token, user: userPayload });
     } catch (err) { res.status(500).json({ message: err.message }); }
@@ -448,7 +537,7 @@ app.get('/api/user/profile', verifyToken, async (req, res) => {
     } catch (err) { res.status(500).json({ message: err.message }); }
 });
 
-app.post('/api/user/update', verifyToken, async (req, res) => {
+app.post('/api/user/update', verifyToken, profilePhotoUpload.single('profilePhoto'), async (req, res) => {
     try {
         // Students may edit their own profile details, but batch/category and
         // account-control fields are assigned by the admin only.
@@ -456,7 +545,10 @@ app.post('/api/user/update', verifyToken, async (req, res) => {
         ['batch', 'category', 'role', 'status', 'password', 'email', 'regNo']
             .forEach((field) => { delete updates[field]; });
 
-        const user = await User.findByIdAndUpdate(req.user.id, updates, { new: true }).select('-password');
+        if (req.file) updates.profilePhoto = `/uploads/${req.file.filename}`;
+        if (updates.profilePhoto === '') delete updates.profilePhoto;
+        const user = await User.findByIdAndUpdate(req.user.id, updates, { new: true, runValidators: true }).select('-password');
+        if (!user) return res.status(404).json({ message: 'User not found' });
         res.json(user);
     } catch (err) { res.status(500).json({ message: err.message }); }
 });
@@ -597,7 +689,7 @@ app.delete('/api/admin/users/:id', verifyAdmin, async (req, res) => {
 
 app.put('/api/admin/users/:id', verifyEducator, async (req, res) => {
     try {
-        const { category, batch, fullName, regNo, status } = req.body;
+        const { category, batch, batches, fullName, regNo, status } = req.body;
         let user = await User.findById(req.params.id);
         if (!user) {
             user = await AdminUser.findById(req.params.id);
@@ -605,7 +697,15 @@ app.put('/api/admin/users/:id', verifyEducator, async (req, res) => {
         if (!user) return res.status(404).json({ message: 'Student not found' });
 
         if (category) user.category = category;
-        if (batch !== undefined) user.batch = batch;
+        if (batches !== undefined || batch !== undefined) {
+            const requestedBatches = Array.isArray(batches)
+                ? batches
+                : typeof batches === 'string'
+                    ? batches.split(',').map(value => value.trim()).filter(Boolean)
+                    : batch === 'All' || !batch ? [] : [batch];
+            user.batches = requestedBatches.filter(value => typeof value === 'string' && value.trim()).map(value => value.trim());
+            user.batch = user.batches[0] || 'All';
+        }
         if (fullName) user.fullName = fullName;
         if (regNo !== undefined) user.regNo = regNo;
         if (status) user.status = status;
@@ -829,10 +929,14 @@ app.post('/api/admin/question-banks', verifyEducator, upload.any(), async (req, 
             negativeMarking: req.body.negativeMarking === 'true' || req.body.negativeMarking === true,
             duration: req.body.duration ? parseInt(req.body.duration) : 60,
             status: req.body.status || 'published',
+            isSampleTest: req.body.isSampleTest === 'true' || req.body.isSampleTest === true,
             startTime: req.body.startTime ? new Date(req.body.startTime) : null,
             endTime: req.body.endTime ? new Date(req.body.endTime) : null
         });
         await newBank.save();
+        if (newBank.isSampleTest) {
+            await QuestionBank.updateMany({ _id: { $ne: newBank._id }, isSampleTest: true }, { $set: { isSampleTest: false } });
+        }
         res.status(201).json(newBank);
     } catch (err) { res.status(500).json({ message: err.message }); }
 });
@@ -1131,6 +1235,9 @@ app.put('/api/admin/question-banks/:id', verifyEducator, upload.any(), async (re
         if (req.body.status !== undefined) {
             bank.status = req.body.status;
         }
+        if (req.body.isSampleTest !== undefined) {
+            bank.isSampleTest = req.body.isSampleTest === 'true' || req.body.isSampleTest === true;
+        }
         // Timing removed as per user request
         bank.startTime = null;
         bank.endTime = null;
@@ -1188,6 +1295,9 @@ app.put('/api/admin/question-banks/:id', verifyEducator, upload.any(), async (re
         bank.questionsCount = finalQuestions.length;
 
         await bank.save();
+        if (bank.isSampleTest) {
+            await QuestionBank.updateMany({ _id: { $ne: bank._id }, isSampleTest: true }, { $set: { isSampleTest: false } });
+        }
         res.json(bank);
     } catch (err) { res.status(500).json({ message: err.message }); }
 });
@@ -1245,15 +1355,13 @@ app.get('/api/user/tests', verifyToken, async (req, res) => {
             ]
         };
 
-        const userBatch = user.batch || 'All';
+        const userBatches = getStudentBatches(user);
         const batchConditions = [
             { batches: { $exists: false } },
             { batches: { $size: 0 } },
             { batches: 'All' }
         ];
-        if (userBatch && userBatch !== 'All') {
-            batchConditions.push({ batches: userBatch });
-        }
+        userBatches.forEach(userBatch => batchConditions.push({ batches: userBatch }));
 
         const tests = await QuestionBank.find({
             status: 'published',
@@ -1337,9 +1445,55 @@ app.post('/api/user/enquiries', async (req, res) => {
         }
 
         const enquiry = await Enquiry.create({ name, phone, message });
-        res.status(201).json({ message: 'Enquiry submitted successfully', enquiry });
+        const sampleAccessToken = jwt.sign({ scope: 'sample-test' }, JWT_SECRET, { expiresIn: '1h' });
+        res.status(201).json({ message: 'Enquiry submitted successfully', enquiry, sampleAccessToken });
     } catch (err) {
         console.error('Enquiry submission error:', err);
+        res.status(500).json({ message: err.message });
+    }
+});
+
+app.get('/api/sample-test', verifySampleAccess, async (req, res) => {
+    try {
+        const test = await getAvailableSampleTest();
+        res.json({
+            ...test,
+            questions: test.questions.map(question => ({
+                _id: question._id,
+                question: question.question,
+                description: question.description,
+                options: question.options,
+                filename: question.filename
+            }))
+        });
+    } catch (err) {
+        res.status(500).json({ message: err.message });
+    }
+});
+
+app.post('/api/sample-test/submit', verifySampleAccess, async (req, res) => {
+    try {
+        const { testId, answers } = req.body || {};
+        if (typeof testId !== 'string' || !Array.isArray(answers)) {
+            return res.status(400).json({ message: 'Invalid sample-test submission' });
+        }
+
+        const test = await getAvailableSampleTest();
+        if (String(test._id) !== testId) return res.status(404).json({ message: 'Sample test not found' });
+        if (answers.length !== test.questions.length || answers.some((answer, index) => (
+            answer !== null && (!Number.isInteger(answer) || answer < 0 || answer >= (test.questions[index]?.options?.length || 0))
+        ))) {
+            return res.status(400).json({ message: 'Please submit one valid answer for each question' });
+        }
+
+        const score = calculateAttemptScore(test.questions, answers, test.negativeMarking);
+        res.json({
+            score: score.netMarks,
+            percentage: score.percentage,
+            correctCount: score.correctCount,
+            totalQuestions: test.questions.length
+        });
+    } catch (err) {
         res.status(500).json({ message: err.message });
     }
 });
@@ -1404,6 +1558,23 @@ app.delete('/api/admin/reviews/:id', verifyEducator, async (req, res) => {
 // --- VIDEO MANAGEMENT & OBJECT STORAGE ---
 // ==========================================
 
+const getVideoAudienceError = async (accessMode, studentIds) => {
+    if (accessMode !== undefined && !['category', 'students'].includes(accessMode)) {
+        return 'Video audience must be category or students.';
+    }
+    if (accessMode !== 'students') return null;
+    if (!Array.isArray(studentIds) || studentIds.length === 0) {
+        return 'Select at least one student for individual video access.';
+    }
+    if (studentIds.some(id => !mongoose.Types.ObjectId.isValid(id))) {
+        return 'One or more selected students are invalid.';
+    }
+    const selectedCount = await User.countDocuments({ _id: { $in: studentIds }, role: 'student' });
+    return selectedCount === new Set(studentIds.map(String)).size
+        ? null
+        : 'One or more selected students are invalid.';
+};
+
 // 1. Upload Video & Thumbnail files to storage
 app.post('/api/admin/videos/upload', verifyEducator, (req, res) => {
     videoUpload.fields([
@@ -1451,11 +1622,13 @@ app.post('/api/admin/videos/upload', verifyEducator, (req, res) => {
 // 2. Create Video Entry (Saves metadata to MongoDB)
 app.post('/api/admin/videos', verifyEducator, async (req, res) => {
     try {
-        const { title, description, duration, videoUrl, thumbnail, size, category } = req.body;
+        const { title, description, duration, videoUrl, thumbnail, size, category, accessMode, studentIds } = req.body;
 
         if (!title || !videoUrl) {
             return res.status(400).json({ message: 'Title and Video URL are required' });
         }
+        const audienceError = await getVideoAudienceError(accessMode, studentIds);
+        if (audienceError) return res.status(400).json({ message: audienceError });
 
         const isLocal = videoUrl.includes('/uploads/videos/');
 
@@ -1467,6 +1640,8 @@ app.post('/api/admin/videos', verifyEducator, async (req, res) => {
             thumbnail: thumbnail || '',
             size: Number(size) || 0,
             category: category || 'General',
+            accessMode: accessMode === 'students' ? 'students' : 'category',
+            studentIds: accessMode === 'students' ? studentIds : [],
             storageType: isLocal ? 'local' : 'object_storage',
             uploadedBy: req.user?.id
         });
@@ -1490,10 +1665,16 @@ app.get('/api/admin/videos', verifyEducator, async (req, res) => {
         }
 
         if (search) {
-            query.$or = [
+            const searchConditions = [
                 { title: { $regex: search, $options: 'i' } },
                 { description: { $regex: search, $options: 'i' } }
             ];
+            if (query.$or) {
+                query.$and = [{ $or: query.$or }, { $or: searchConditions }];
+                delete query.$or;
+            } else {
+                query.$or = searchConditions;
+            }
         }
 
         const videos = await Video.find(query)
@@ -1501,6 +1682,17 @@ app.get('/api/admin/videos', verifyEducator, async (req, res) => {
             .populate('uploadedBy', 'fullName email');
 
         res.json(videos);
+    } catch (err) {
+        res.status(500).json({ message: err.message });
+    }
+});
+
+app.get('/api/admin/video-students', verifyEducator, async (req, res) => {
+    try {
+        const students = await User.find({ role: 'student' })
+            .select('fullName email category')
+            .sort({ fullName: 1 });
+        res.json(students);
     } catch (err) {
         res.status(500).json({ message: err.message });
     }
@@ -1514,6 +1706,7 @@ app.get('/api/videos', async (req, res) => {
 
         // Fetch user info from token (if provided) to enforce student category restriction
         let userCategory = null;
+        let studentId = null;
         const authHeader = req.headers['authorization'];
         const token = authHeader && authHeader.split(' ')[1];
 
@@ -1523,8 +1716,9 @@ app.get('/api/videos', async (req, res) => {
                 if (decoded && decoded.id) {
                     // Only apply restrictions if the user is a student
                     const dbUser = await User.findById(decoded.id).select('category role');
-                    if (dbUser && dbUser.role === 'student' && dbUser.category) {
+                    if (dbUser && dbUser.role === 'student') {
                         userCategory = dbUser.category;
+                        studentId = dbUser._id;
                     }
                 }
             } catch (e) {
@@ -1532,29 +1726,42 @@ app.get('/api/videos', async (req, res) => {
             }
         }
 
-        // Enforce category restriction based on the student's enrolled category
-        if (userCategory && userCategory !== 'Both' && userCategory !== 'All') {
-            query.category = { $in: [userCategory, 'Both'] };
-        }
-
-        // Allow further filtering if student explicitly selects a category from UI
-        // but only within their allowed scope
-        if (category && category !== 'All') {
-            if (userCategory && userCategory !== 'Both' && userCategory !== 'All') {
-                const normalizedRequestedCategory = String(category).trim();
-                if (isVideoVisibleToStudent(userCategory, normalizedRequestedCategory)) {
-                    query.category = normalizedRequestedCategory;
+        if (studentId) {
+            let allowedCategories = userCategory === 'Both' || userCategory === 'All'
+                ? null
+                : [userCategory, 'Both'];
+            if (category && category !== 'All') {
+                const requestedCategory = String(category).trim();
+                if (!allowedCategories || isVideoVisibleToStudent(userCategory, requestedCategory)) {
+                    allowedCategories = [requestedCategory];
                 }
-            } else {
+            }
+            const categoryVideos = {
+                accessMode: { $ne: 'students' },
+                ...(allowedCategories ? { category: { $in: allowedCategories } } : {})
+            };
+            query.$or = [
+                categoryVideos,
+                { accessMode: 'students', studentIds: studentId }
+            ];
+        } else {
+            query.accessMode = { $ne: 'students' };
+            if (category && category !== 'All') {
                 query.category = { $in: [category, 'Both'] };
             }
         }
 
         if (search) {
-            query.$or = [
+            const searchConditions = [
                 { title: { $regex: search, $options: 'i' } },
                 { description: { $regex: search, $options: 'i' } }
             ];
+            if (query.$or) {
+                query.$and = [{ $or: query.$or }, { $or: searchConditions }];
+                delete query.$or;
+            } else {
+                query.$or = searchConditions;
+            }
         }
 
         const videos = await Video.find(query).sort({ createdAt: -1 });
@@ -1578,9 +1785,11 @@ app.get('/api/admin/videos/:id', verifyEducator, async (req, res) => {
 // 6. Update Video
 app.put('/api/admin/videos/:id', verifyEducator, async (req, res) => {
     try {
-        const { title, description, duration, videoUrl, thumbnail, size, category, isPublished } = req.body;
+        const { title, description, duration, videoUrl, thumbnail, size, category, isPublished, accessMode, studentIds } = req.body;
         const video = await Video.findById(req.params.id);
         if (!video) return res.status(404).json({ message: 'Video not found' });
+        const audienceError = await getVideoAudienceError(accessMode, studentIds);
+        if (audienceError) return res.status(400).json({ message: audienceError });
 
         if (title !== undefined) video.title = title;
         if (description !== undefined) video.description = description;
@@ -1589,6 +1798,12 @@ app.put('/api/admin/videos/:id', verifyEducator, async (req, res) => {
         if (thumbnail !== undefined) video.thumbnail = thumbnail;
         if (size !== undefined) video.size = Number(size);
         if (category !== undefined) video.category = category;
+        if (accessMode !== undefined) {
+            video.accessMode = accessMode === 'students' ? 'students' : 'category';
+            video.studentIds = accessMode === 'students' ? studentIds : [];
+        } else if (studentIds !== undefined) {
+            video.studentIds = studentIds;
+        }
         if (isPublished !== undefined) video.isPublished = isPublished;
 
         await video.save();
@@ -1648,9 +1863,7 @@ app.get('/api/user/tests/:id', verifyToken, async (req, res) => {
                 return res.status(403).json({ message: 'This test is not accessible to your category' });
             }
             const testBatches = Array.isArray(test.batches) ? test.batches : (test.batches ? [test.batches] : []);
-            const isAllBatches = testBatches.length === 0 || testBatches.includes('All');
-            const userBatch = user.batch || 'All';
-            const hasBatchAccess = isAllBatches || (userBatch !== 'All' && testBatches.includes(userBatch));
+            const hasBatchAccess = isTestVisibleToStudent(testBatches, getStudentBatches(user));
             if (!hasBatchAccess) {
                 return res.status(403).json({ message: 'This test is not accessible to your batch' });
             }
@@ -1766,9 +1979,7 @@ app.post('/api/user/tests/:id/submit', verifyToken, async (req, res) => {
                 return res.status(403).json({ message: 'This test is not accessible to your category' });
             }
             const testBatches = Array.isArray(test.batches) ? test.batches : (test.batches ? [test.batches] : []);
-            const isAllBatches = testBatches.length === 0 || testBatches.includes('All');
-            const userBatch = user.batch || 'All';
-            const hasBatchAccess = isAllBatches || (userBatch !== 'All' && testBatches.includes(userBatch));
+            const hasBatchAccess = isTestVisibleToStudent(testBatches, getStudentBatches(user));
             if (!hasBatchAccess) {
                 return res.status(403).json({ message: 'This test is not accessible to your batch' });
             }

@@ -6,6 +6,8 @@ import Input from '../components/ui/Input';
 import Button from '../components/ui/Button';
 import axios from 'axios';
 
+const API_URL = process.env.REACT_APP_API_URL || (window.location.hostname === 'localhost' ? 'http://localhost:5000' : 'https://jclsiddhaacademy.in');
+
 const CreateTest = () => {
     const navigate = useNavigate();
     const [step, setStep] = useState(1);
@@ -16,12 +18,13 @@ const CreateTest = () => {
         questionCount: '',
         category: 'MRB',
         batches: ['All'],
-        negativeMarking: false
+        negativeMarking: false,
+        isSampleTest: false
     });
     const [questions, setQuestions] = useState([]);
 
     useEffect(() => {
-        axios.get(`${process.env.REACT_APP_API_URL || "https://jclsiddhaacademy.in"}/api/categories`)
+        axios.get(`${API_URL}/api/categories`)
             .then(res => {
                 if (Array.isArray(res.data)) setCategories(res.data);
             })
@@ -100,6 +103,7 @@ const CreateTest = () => {
                 category: formData.category ? [formData.category] : ['MRB'],
                 batches: formData.batches || ['All'],
                 negativeMarking: formData.negativeMarking,
+                isSampleTest: formData.isSampleTest,
                 questionsCount: questions.length,
                 manualQuestions: JSON.stringify(questions.map(q => ({
                     question: q.question,
@@ -108,7 +112,7 @@ const CreateTest = () => {
                 })))
             };
 
-            await axios.post(`${process.env.REACT_APP_API_URL || "https://jclsiddhaacademy.in"}/api/admin/question-banks`, payload, {
+            await axios.post(`${API_URL}/api/admin/question-banks`, payload, {
                 headers: { Authorization: `Bearer ${token}` }
             });
 
@@ -242,6 +246,20 @@ const CreateTest = () => {
                                     <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-[#0F172A]/20 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#0F172A]"></div>
                                 </label>
                             </div>
+
+                            <label className="flex items-start gap-3 p-4 bg-blue-50 rounded-xl border border-blue-200 cursor-pointer">
+                                <input
+                                    type="checkbox"
+                                    name="isSampleTest"
+                                    checked={formData.isSampleTest}
+                                    onChange={handleChange}
+                                    className="mt-1 h-4 w-4 accent-blue-700"
+                                />
+                                <span>
+                                    <span className="block font-semibold text-blue-900">Publish this as the public sample mock test</span>
+                                    <span className="block text-sm text-blue-800">Prospective students can take it after submitting an enquiry. This becomes the only active sample test.</span>
+                                </span>
+                            </label>
 
                             <div className="pt-4">
                                 <Button

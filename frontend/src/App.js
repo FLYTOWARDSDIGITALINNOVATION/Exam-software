@@ -15,6 +15,7 @@ import StudentHome from './pages/StudentHome';
 import ForgotPassword from './pages/ForgotPassword';
 import ResetPassword from './pages/ResetPassword';
 import StudentVideosPage from './pages/StudentVideosPage';
+import SampleTestPage from './pages/SampleTestPage';
 
 function App() {
   return (
@@ -28,6 +29,7 @@ function App() {
         <Route path="/register/faculty" element={<FacultyRegister />} />
         <Route path="/forgot-password" element={<ForgotPassword />} />
         <Route path="/reset-password/:token" element={<ResetPassword />} />
+        <Route path="/sample-test" element={<SampleTestPage />} />
 
         {/* Student Home Route */}
         <Route path="/student-home" element={<StudentHome />} />

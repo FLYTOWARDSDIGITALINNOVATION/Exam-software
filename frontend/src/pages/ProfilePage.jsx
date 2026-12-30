@@ -4,11 +4,12 @@ import { motion } from 'framer-motion';
 import {
   User, Mail, Phone, MapPin,
   Save, Edit2, ShieldCheck, Loader2,
-  BookOpen, Hash, Award
+  BookOpen, Hash, Award, Camera
 } from 'lucide-react';
 import DashboardLayout from '../components/Layout/DashboardLayout';
 import { getDisplayCourse } from '../utils/courseDisplay';
 
+const API_URL = process.env.REACT_APP_API_URL || (window.location.hostname === 'localhost' ? 'http://localhost:5000' : 'https://jclsiddhaacademy.in');
 
 const ProfilePage = () => {
   const navigate = useNavigate();
@@ -19,6 +20,7 @@ const ProfilePage = () => {
   const [formData, setFormData] = useState({
     fullName: "",
     email: "",
+    profilePhoto: "",
     mobile: "",      // Matches Schema
     address: "",     // Matches Schema
     bio: "",         // Will map to 'expertise' in Schema
@@ -27,6 +29,7 @@ const ProfilePage = () => {
     course: "",      // Matches Schema
     role: ""         // Matches Schema
   });
+  const [photoFile, setPhotoFile] = useState(null);
 
   const profileCourseText = formData.course ? formData.course : "BSMS";
   const profileStudentTag = formData.studentId ? ` • ${formData.studentId}` : "";
@@ -40,7 +43,7 @@ const ProfilePage = () => {
           return;
         }
 
-        const response = await fetch(`${process.env.REACT_APP_API_URL || "https://jclsiddhaacademy.in"}/api/user/profile`, {
+        const response = await fetch(`${API_URL}/api/user/profile`, {
           method: 'GET',
           headers: {
             'Authorization': `Bearer ${token}`,
@@ -57,6 +60,7 @@ const ProfilePage = () => {
         setFormData({
           fullName: data.fullName || "Scholar",
           email: data.email || "",
+          profilePhoto: data.profilePhoto || "",
           mobile: data.mobile || "", // Uses 'mobile' from schema
           address: data.address || "",
           bio: data.expertise || data.bio || "",
@@ -79,29 +83,44 @@ const ProfilePage = () => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
   };
 
+  const handlePhotoChange = (e) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      setPhotoFile(file);
+      setFormData(prev => ({ ...prev, profilePhoto: URL.createObjectURL(file) }));
+    }
+  };
+
   const handleUpdate = async () => {
     try {
       const token = localStorage.getItem('token');
-      const response = await fetch(`${process.env.REACT_APP_API_URL || "https://jclsiddhaacademy.in"}/api/user/update`, {
+      const updates = new FormData();
+      updates.append('fullName', formData.fullName);
+      updates.append('mobile', formData.mobile);
+      updates.append('address', formData.address);
+      updates.append('expertise', formData.bio);
+      if (photoFile) updates.append('profilePhoto', photoFile);
+      const response = await fetch(`${API_URL}/api/user/update`, {
         method: 'POST', // Matches the backend route we added
         headers: {
-          'Authorization': `Bearer ${token}`,
-          'Content-Type': 'application/json'
+          'Authorization': `Bearer ${token}`
         },
-        body: JSON.stringify({
-          fullName: formData.fullName,
-          mobile: formData.mobile,
-          address: formData.address,
-          expertise: formData.bio // Mapping back to 'expertise' field
-        })
+        body: updates
       });
 
       if (response.ok) {
+        const updatedProfile = await response.json();
+        setFormData(prev => ({ ...prev, profilePhoto: updatedProfile.profilePhoto || prev.profilePhoto }));
+        setPhotoFile(null);
         setIsEditing(false);
         alert("Profile updated successfully!");
+      } else {
+        const error = await response.json();
+        alert(error.message || "Profile update failed.");
       }
     } catch (err) {
       console.error("Update error:", err);
+      alert(err.message || "Profile update failed.");
     }
   };
 
@@ -131,8 +150,22 @@ const ProfilePage = () => {
             {/* Action Bar */}
             <div className="relative -mt-16 lg:-mt-20 mb-8 lg:mb-12 flex flex-col md:flex-row justify-between items-center md:items-end gap-6 text-center md:text-left">
               <div className="w-32 h-32 lg:w-40 lg:h-40 rounded-3xl bg-white p-1.5 lg:p-2 shadow-2xl">
-                <div className="w-full h-full rounded-2xl bg-slate-100 flex items-center justify-center overflow-hidden">
-                  <User size={60} className="text-slate-300 lg:w-20 lg:h-20" />
+                <div className="w-full h-full rounded-2xl bg-slate-100 flex items-center justify-center overflow-hidden relative">
+                  {formData.profilePhoto ? (
+                    <img
+                      src={formData.profilePhoto.startsWith('blob:') || formData.profilePhoto.startsWith('http')
+                        ? formData.profilePhoto
+                        : `${API_URL}${formData.profilePhoto}`}
+                      alt="Student profile"
+                      className="w-full h-full object-cover"
+                    />
+                  ) : <User size={60} className="text-slate-300 lg:w-20 lg:h-20" />}
+                  {isEditing && (
+                    <label className="absolute inset-0 flex items-end justify-center bg-black/35 text-white text-xs font-bold cursor-pointer py-3">
+                      <span className="flex items-center gap-1"><Camera size={14} /> Change photo</span>
+                      <input type="file" accept="image/jpeg,image/png,image/webp" onChange={handlePhotoChange} className="sr-only" />
+                    </label>
+                  )}
                 </div>
               </div>
 

@@ -1218,9 +1218,9 @@ return (
                                                     }`}>
                                                         {user.category || 'Both'}
                                                     </span>
-                                                    {user.batch && user.batch !== 'All' ? (
+                                                    {(user.batches?.length || (user.batch && user.batch !== 'All')) ? (
                                                         <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-slate-100 text-slate-700 border border-slate-200">
-                                                            {user.batch}
+                                                            {(user.batches?.length ? user.batches : [user.batch]).join(', ')}
                                                         </span>
                                                     ) : (
                                                         <span className="text-[9px] font-semibold text-slate-400">All Batches</span>
@@ -2271,7 +2271,8 @@ const UploadModal = ({ onClose, onSuccess, onAuthError, defaultCategory, categor
         batches: ['All'],
         negativeMarking: false,
         duration: 60,
-        status: 'published'
+        status: 'published',
+        isSampleTest: false
     });
 
     const activeSelectedCats = Array.isArray(formData.category) ? formData.category : [formData.category];
@@ -2359,6 +2360,7 @@ const UploadModal = ({ onClose, onSuccess, onAuthError, defaultCategory, categor
         data.append('negativeMarking', formData.negativeMarking);
         data.append('duration', formData.duration);
         data.append('status', formData.status);
+        data.append('isSampleTest', formData.isSampleTest);
 
         // Prepare questions for backend
         // We need to keep track of which file belongs to which question
@@ -2422,6 +2424,7 @@ const UploadModal = ({ onClose, onSuccess, onAuthError, defaultCategory, categor
         data.append('negativeMarking', formData.negativeMarking);
         data.append('duration', formData.duration);
         data.append('status', updatedStatus);
+        data.append('isSampleTest', formData.isSampleTest);
 
         const questionsToSave = questions.map((q, index) => {
             if (q.image) {
@@ -2622,6 +2625,19 @@ const UploadModal = ({ onClose, onSuccess, onAuthError, defaultCategory, categor
                                 <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#C2410C]"></div>
                             </label>
                         </div>
+
+                        <label className="flex items-start gap-3 p-4 bg-blue-50 rounded-xl border border-blue-200 cursor-pointer">
+                            <input
+                                type="checkbox"
+                                checked={Boolean(formData.isSampleTest)}
+                                onChange={e => setFormData({ ...formData, isSampleTest: e.target.checked })}
+                                className="mt-1 h-4 w-4 accent-blue-700"
+                            />
+                            <span>
+                                <span className="block font-semibold text-blue-900">Publish this as the public sample mock test</span>
+                                <span className="block text-sm text-blue-800">Prospective students can take it after submitting an enquiry. This becomes the only active sample test.</span>
+                            </span>
+                        </label>
 
                         <div className="space-y-4">
                             <div className="flex justify-between items-center">
@@ -3245,7 +3261,7 @@ const EditStudentModal = ({ student, categories = [], onClose, onSuccess }) => {
     const [formData, setFormData] = useState({
         fullName: student.fullName || '',
         category: student.category || 'MRB',
-        batch: student.batch || 'All',
+        batches: student.batches?.length ? student.batches : (student.batch && student.batch !== 'All' ? [student.batch] : []),
         regNo: student.regNo || '',
         status: student.status || 'approved'
     });
@@ -3274,7 +3290,7 @@ const EditStudentModal = ({ student, categories = [], onClose, onSuccess }) => {
 
     return (
         <div className="fixed inset-0 bg-black/60 z-[70] flex items-center justify-center p-4 backdrop-blur-sm">
-            <div className="bg-white rounded-2xl w-full max-w-md shadow-2xl p-6 relative animate-in zoom-in duration-200">
+            <div className="bg-white rounded-2xl w-full max-w-md max-h-[90vh] overflow-y-auto shadow-2xl p-6 relative animate-in zoom-in duration-200">
                 <button
                     onClick={onClose}
                     className="absolute top-4 right-4 p-2 rounded-full hover:bg-slate-100 transition-colors text-slate-400 hover:text-slate-600"
@@ -3314,7 +3330,7 @@ const EditStudentModal = ({ student, categories = [], onClose, onSuccess }) => {
                             value={formData.category}
                             onChange={(e) => {
                                 const newCat = e.target.value;
-                                setFormData({ ...formData, category: newCat, batch: 'All' });
+                                setFormData({ ...formData, category: newCat, batches: [] });
                             }}
                             className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-teal-500/20 text-sm font-semibold bg-white text-slate-800"
                         >
@@ -3328,25 +3344,35 @@ const EditStudentModal = ({ student, categories = [], onClose, onSuccess }) => {
 
                     <div>
                         <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5">
-                            Target Batch inside {formData.category}
+                            Target Batches inside {formData.category}
                         </label>
-                        <select
-                            value={formData.batch}
-                            onChange={(e) => setFormData({ ...formData, batch: e.target.value })}
-                            className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-teal-500/20 text-sm font-semibold bg-white text-slate-800"
-                        >
-                            <option value="All">All Batches (Standard)</option>
-                            {availableBatches.map((b) => (
-                                <option key={b} value={b}>
-                                    {b}
-                                </option>
+                        <div className="rounded-xl border border-slate-200 p-3 space-y-2">
+                            <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
+                                <input
+                                    type="checkbox"
+                                    checked={formData.batches.length === 0}
+                                    onChange={() => setFormData({ ...formData, batches: [] })}
+                                />
+                                All Batches
+                            </label>
+                            {Array.from(new Set([...availableBatches, ...formData.batches])).map((batchName) => (
+                                <label key={batchName} className="flex items-center gap-2 text-sm font-medium text-slate-700">
+                                    <input
+                                        type="checkbox"
+                                        checked={formData.batches.includes(batchName)}
+                                        onChange={() => {
+                                            const selected = formData.batches.includes(batchName)
+                                                ? formData.batches.filter(value => value !== batchName)
+                                                : [...formData.batches, batchName];
+                                            setFormData({ ...formData, batches: selected });
+                                        }}
+                                    />
+                                    {batchName}
+                                </label>
                             ))}
-                            {formData.batch && formData.batch !== 'All' && !availableBatches.includes(formData.batch) && (
-                                <option value={formData.batch}>{formData.batch}</option>
-                            )}
-                        </select>
+                        </div>
                         <p className="text-[11px] text-slate-400 mt-1">
-                            This student will ONLY see tests published for this specific batch or All Batches.
+                            Select one or more batches. All Batches applies when no specific batch is selected.
                         </p>
                     </div>
 

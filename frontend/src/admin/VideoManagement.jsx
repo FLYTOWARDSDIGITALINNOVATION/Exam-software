@@ -16,6 +16,9 @@ export default function VideoManagement({ API_URL }) {
     const [loading, setLoading] = useState(true);
     const [searchQuery, setSearchQuery] = useState('');
     const [categories, setCategories] = useState(DEFAULT_ADMIN_CATEGORIES);
+    const [studentOptions, setStudentOptions] = useState([]);
+    const [studentLoadError, setStudentLoadError] = useState('');
+    const [studentSearchQuery, setStudentSearchQuery] = useState('');
     const [selectedCategory, setSelectedCategory] = useState('All');
     const [viewMode, setViewMode] = useState('grid'); // 'grid' | 'table'
     const categoryCounts = getCategoryVideoCounts(videos, categories);
@@ -34,6 +37,8 @@ export default function VideoManagement({ API_URL }) {
     const [isUploading, setIsUploading] = useState(false);
     const [uploadError, setUploadError] = useState('');
     const [sharedCategory, setSharedCategory] = useState('Both');
+    const [sharedAccessMode, setSharedAccessMode] = useState('category');
+    const [sharedStudentIds, setSharedStudentIds] = useState([]);
     const [sharedDescription, setSharedDescription] = useState('');
     const [thumbFile, setThumbFile] = useState(null);
     const [thumbPreview, setThumbPreview] = useState('');
@@ -93,6 +98,31 @@ export default function VideoManagement({ API_URL }) {
             }
         };
         fetchCategories();
+    }, [API_URL]);
+
+    useEffect(() => {
+        const fetchStudents = async () => {
+            try {
+                const token = localStorage.getItem('token');
+                const config = { headers: { Authorization: `Bearer ${token}` } };
+                let students;
+                try {
+                    const res = await axios.get(`${API_URL}/api/admin/video-students`, config);
+                    students = res.data;
+                } catch (err) {
+                    const message = err.response?.data?.message || '';
+                    if (err.response?.status !== 404 && !message.includes('Cast to ObjectId')) throw err;
+                    const legacyRes = await axios.get(`${API_URL}/api/admin/users`, config);
+                    students = legacyRes.data;
+                }
+                setStudentOptions(students);
+                setStudentLoadError('');
+            } catch (err) {
+                console.error('Failed to load students for video access:', err);
+                setStudentLoadError('Unable to load students. Please check your admin access and try again.');
+            }
+        };
+        fetchStudents();
     }, [API_URL]);
 
     useEffect(() => {
@@ -203,6 +233,10 @@ export default function VideoManagement({ API_URL }) {
             setUploadError('Please add at least one video file to upload.');
             return;
         }
+        if (sharedAccessMode === 'students' && sharedStudentIds.length === 0) {
+            setUploadError('Select at least one student for individual video access.');
+            return;
+        }
 
         const token = localStorage.getItem('token');
         setIsUploading(true);
@@ -240,6 +274,8 @@ export default function VideoManagement({ API_URL }) {
                     title: item.title.trim() || item.file.name,
                     description: sharedDescription.trim(),
                     category: sharedCategory || 'Both',
+                    accessMode: sharedAccessMode,
+                    studentIds: sharedAccessMode === 'students' ? sharedStudentIds : [],
                     duration: item.duration || '00:00',
                     videoUrl: uploadRes.data.videoUrl,
                     thumbnail: uploadRes.data.thumbnailUrl || '',
@@ -275,7 +311,11 @@ export default function VideoManagement({ API_URL }) {
     };
 
     const startEditingVideo = (vid) => {
-        setEditingVideo({ ...vid });
+        setEditingVideo({
+            ...vid,
+            accessMode: vid.accessMode || 'category',
+            studentIds: (vid.studentIds || []).map(student => String(student._id || student))
+        });
         setEditVideoFile(null);
         setEditThumbFile(null);
         setEditThumbPreview(vid.thumbnail || '');
@@ -346,6 +386,10 @@ export default function VideoManagement({ API_URL }) {
             setEditError('Please provide a video title.');
             return;
         }
+        if (editingVideo.accessMode === 'students' && editingVideo.studentIds.length === 0) {
+            setEditError('Select at least one student for individual video access.');
+            return;
+        }
 
         const token = localStorage.getItem('token');
 
@@ -396,6 +440,8 @@ export default function VideoManagement({ API_URL }) {
                 title: editingVideo.title.trim(),
                 description: editingVideo.description?.trim() || '',
                 category: editingVideo.category || 'Both',
+                accessMode: editingVideo.accessMode || 'category',
+                studentIds: editingVideo.accessMode === 'students' ? editingVideo.studentIds : [],
                 duration: editingVideo.duration || '00:00',
                 videoUrl: updatedVideoUrl,
                 thumbnail: updatedThumbnail,
@@ -440,6 +486,8 @@ export default function VideoManagement({ API_URL }) {
     const resetUploadForm = () => {
         setVideoQueue([]);
         setSharedCategory(categories[0] || 'Both');
+        setSharedAccessMode('category');
+        setSharedStudentIds([]);
         setSharedDescription('');
         setThumbFile(null);
         setThumbPreview('');
@@ -927,9 +975,23 @@ export default function VideoManagement({ API_URL }) {
                                     </div>
                                 </div>
 
-                                {/* SHARED FIELDS: Category, Description */}
+                                {/* SHARED FIELDS: Audience, Category, Description */}
                                 <div className="space-y-3 pt-2 border-t border-slate-100">
                                     <p className="text-[11px] text-slate-500 font-medium">These settings apply to all videos above. Edit each video title individually in the list.</p>
+                                    <div>
+                                        <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
+                                            Video Audience
+                                        </label>
+                                        <select
+                                            value={sharedAccessMode}
+                                            onChange={(e) => setSharedAccessMode(e.target.value)}
+                                            className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-[#C2410C] focus:bg-white focus:outline-none font-semibold text-slate-700"
+                                        >
+                                            <option value="category">Students in a category</option>
+                                            <option value="students">Selected individual students</option>
+                                        </select>
+                                    </div>
+                                    {sharedAccessMode === 'category' ? (
                                     <div>
                                         <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
                                             Category (shared)
@@ -944,6 +1006,42 @@ export default function VideoManagement({ API_URL }) {
                                             ))}
                                         </select>
                                     </div>
+                                    ) : (
+                                        <div>
+                                            <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
+                                                Select students (shared)
+                                            </label>
+                                            <input
+                                                value={studentSearchQuery}
+                                                onChange={(e) => setStudentSearchQuery(e.target.value)}
+                                                placeholder="Search students..."
+                                                className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl mb-2"
+                                            />
+                                            <div className="max-h-40 overflow-y-auto rounded-xl border border-slate-200 divide-y divide-slate-100">
+                                                {studentOptions
+                                                    .filter(student => `${student.fullName} ${student.email}`.toLowerCase().includes(studentSearchQuery.toLowerCase()))
+                                                    .map(student => (
+                                                        <label key={student._id} className="flex items-center gap-2 px-3 py-2 text-xs text-slate-700 hover:bg-slate-50">
+                                                            <input
+                                                                type="checkbox"
+                                                                checked={sharedStudentIds.includes(student._id)}
+                                                                onChange={() => setSharedStudentIds(current => current.includes(student._id)
+                                                                    ? current.filter(id => id !== student._id)
+                                                                    : [...current, student._id])}
+                                                            />
+                                                            <span className="min-w-0">
+                                                                <span className="block font-semibold truncate">{student.fullName}</span>
+                                                                <span className="block text-slate-400 truncate">{student.email} · {student.category}</span>
+                                                            </span>
+                                                        </label>
+                                                    ))}
+                                                {studentOptions.length === 0 && (
+                                                    <p className="px-3 py-3 text-xs text-slate-400">{studentLoadError || 'No approved students found.'}</p>
+                                                )}
+                                            </div>
+                                            <p className="text-[11px] text-slate-400 mt-1">Only selected students can view these videos.</p>
+                                        </div>
+                                    )}
 
                                     <div>
                                         <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
@@ -1215,6 +1313,58 @@ export default function VideoManagement({ API_URL }) {
                                             </select>
                                         </div>
                                     </div>
+
+                                    <div>
+                                        <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
+                                            Video Audience
+                                        </label>
+                                        <select
+                                            value={editingVideo.accessMode || 'category'}
+                                            onChange={(e) => setEditingVideo({ ...editingVideo, accessMode: e.target.value })}
+                                            className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-[#C2410C] focus:bg-white focus:outline-none font-semibold text-slate-700"
+                                        >
+                                            <option value="category">Students in a category</option>
+                                            <option value="students">Selected individual students</option>
+                                        </select>
+                                    </div>
+                                    {editingVideo.accessMode === 'students' && (
+                                        <div>
+                                            <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
+                                                Select students
+                                            </label>
+                                            <input
+                                                value={studentSearchQuery}
+                                                onChange={(e) => setStudentSearchQuery(e.target.value)}
+                                                placeholder="Search students..."
+                                                className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl mb-2"
+                                            />
+                                            <div className="max-h-40 overflow-y-auto rounded-xl border border-slate-200 divide-y divide-slate-100">
+                                                {studentOptions
+                                                    .filter(student => `${student.fullName} ${student.email}`.toLowerCase().includes(studentSearchQuery.toLowerCase()))
+                                                    .map(student => (
+                                                        <label key={student._id} className="flex items-center gap-2 px-3 py-2 text-xs text-slate-700 hover:bg-slate-50">
+                                                            <input
+                                                                type="checkbox"
+                                                                checked={editingVideo.studentIds.includes(student._id)}
+                                                                onChange={() => setEditingVideo({
+                                                                    ...editingVideo,
+                                                                    studentIds: editingVideo.studentIds.includes(student._id)
+                                                                        ? editingVideo.studentIds.filter(id => id !== student._id)
+                                                                        : [...editingVideo.studentIds, student._id]
+                                                                })}
+                                                            />
+                                                            <span className="min-w-0">
+                                                                <span className="block font-semibold truncate">{student.fullName}</span>
+                                                                <span className="block text-slate-400 truncate">{student.email} · {student.category}</span>
+                                                            </span>
+                                                        </label>
+                                                    ))}
+                                                {studentOptions.length === 0 && (
+                                                    <p className="px-3 py-3 text-xs text-slate-400">{studentLoadError || 'No approved students found.'}</p>
+                                                )}
+                                            </div>
+                                        </div>
+                                    )}
 
                                     {/* Duration and URL are auto-managed â€” removed from edit form */}
                                     {editingVideo.duration && editingVideo.duration !== '00:00' && (

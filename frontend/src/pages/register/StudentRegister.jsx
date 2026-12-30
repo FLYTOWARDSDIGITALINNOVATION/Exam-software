@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Link, useNavigate } from 'react-router-dom';
 import axios from 'axios';
-import { ChevronRight, ChevronLeft, Check, User, BookOpen, Lock } from 'lucide-react';
+import { ChevronRight, ChevronLeft, Check, User, BookOpen, Lock, Camera } from 'lucide-react';
 import AuthLayout from '../../components/Layout/AuthLayout';
 import Input from '../../components/ui/Input';
 import Select from '../../components/ui/Select';
@@ -16,6 +16,8 @@ const steps = [
 
 const StudentRegister = () => {
     const [currentStep, setCurrentStep] = useState(1);
+    const [photoFile, setPhotoFile] = useState(null);
+    const [photoPreview, setPhotoPreview] = useState('');
     const [categoriesData, setCategoriesData] = useState([
         { name: 'MRB' },
         { name: 'AIAPGET' },
@@ -73,10 +75,12 @@ const StudentRegister = () => {
         }
 
         try {
-            const response = await axios.post(`${process.env.REACT_APP_API_URL || "https://jclsiddhaacademy.in"}/api/auth/register`, {
-                ...formData,
-                role: 'student'
+            const registrationData = new FormData();
+            Object.entries({ ...formData, role: 'student' }).forEach(([key, value]) => {
+                if (value !== undefined && value !== null) registrationData.append(key, value);
             });
+            if (photoFile) registrationData.append('profilePhoto', photoFile);
+            const response = await axios.post(`${process.env.REACT_APP_API_URL || "https://jclsiddhaacademy.in"}/api/auth/register`, registrationData);
 
             if (response.data.status === 'pending') {
                 alert(response.data.message || 'Registration successful. Your account is pending admin approval.');
@@ -104,6 +108,32 @@ const StudentRegister = () => {
                             <Select label="Gender" name="gender" options={["Male", "Female", "Other"]} onChange={handleChange} />
                             <Input label="Date of Birth" name="dob" type="date" onChange={handleChange} required />
                             <Input label="Age" name="age" type="number" placeholder="18" onChange={handleChange} required />
+                        </div>
+                        <div className="flex items-center gap-4 rounded-xl border border-gray-200 bg-gray-50 p-4">
+                            <div className="h-16 w-16 overflow-hidden rounded-full bg-white border border-gray-200 flex items-center justify-center">
+                                {photoPreview
+                                    ? <img src={photoPreview} alt="Profile preview" className="h-full w-full object-cover" />
+                                    : <User size={28} className="text-gray-400" />}
+                            </div>
+                            <div className="flex-1">
+                                <label htmlFor="registration-profile-photo" className="inline-flex items-center gap-2 text-sm font-bold text-slate-800 cursor-pointer hover:text-blue-700">
+                                    <Camera size={16} /> Add profile photo (optional)
+                                </label>
+                                <input
+                                    id="registration-profile-photo"
+                                    type="file"
+                                    accept="image/jpeg,image/png,image/webp"
+                                    onChange={(event) => {
+                                        const file = event.target.files?.[0];
+                                        if (file) {
+                                            setPhotoFile(file);
+                                            setPhotoPreview(URL.createObjectURL(file));
+                                        }
+                                    }}
+                                    className="sr-only"
+                                />
+                                <p className="mt-1 text-xs text-gray-500">JPEG, PNG, or WebP; maximum 5 MB.</p>
+                            </div>
                         </div>
                     </div>
                 );
@@ -241,7 +271,7 @@ const StudentRegister = () => {
 
             <div className="text-center mt-8">
                 <p className="text-sm text-gray-500 font-medium">
-                    Already have an account? <Link to="/login/student" className="text-black font-black hover:underline underline-offset-4 decoration-black/20">Sign in</Link>
+                    Already have an account? <Link to="/login" className="text-black font-black hover:underline underline-offset-4 decoration-black/20">Sign in</Link>
                 </p>
             </div>
         </AuthLayout>

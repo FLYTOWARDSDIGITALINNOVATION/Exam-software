@@ -40,7 +40,8 @@ const EditQuestionBankModal = ({ bank, categories: propCategories, onClose, onSu
         batches: Array.isArray(bank.batches) ? bank.batches : (bank.batches ? [bank.batches] : ['All']),
         duration: bank.duration || 60,
         status: bank.status || 'published',
-        negativeMarking: bank.negativeMarking || false
+        negativeMarking: bank.negativeMarking || false,
+        isSampleTest: bank.isSampleTest || false
     });
 
     const activeSelectedCats = Array.isArray(formData.category) ? formData.category : [formData.category];
@@ -78,6 +79,7 @@ const EditQuestionBankModal = ({ bank, categories: propCategories, onClose, onSu
             data.append('negativeMarking', formData.negativeMarking);
             data.append('duration', formData.duration);
             data.append('status', formData.status);
+            data.append('isSampleTest', formData.isSampleTest);
             const questionsToSave = questions.map(q => ({
                 question: q.question,
                 description: q.description || '',
@@ -163,6 +165,7 @@ const EditQuestionBankModal = ({ bank, categories: propCategories, onClose, onSu
         data.append('negativeMarking', formData.negativeMarking);
         data.append('duration', formData.duration);
         data.append('status', formData.status);
+        data.append('isSampleTest', formData.isSampleTest);
 
         const questionsToSave = questions.map((q, index) => {
             if (q.image) {
@@ -308,6 +311,19 @@ const EditQuestionBankModal = ({ bank, categories: propCategories, onClose, onSu
                                     <option value="disabled">Disabled</option>
                                 </select>
                             </div>
+
+                            <label className="md:col-span-2 lg:col-span-3 flex items-start gap-3 rounded-xl border border-blue-200 bg-blue-50 p-3 cursor-pointer">
+                                <input
+                                    type="checkbox"
+                                    checked={formData.isSampleTest}
+                                    onChange={e => setFormData({ ...formData, isSampleTest: e.target.checked })}
+                                    className="mt-1 h-4 w-4 accent-blue-700"
+                                />
+                                <span>
+                                    <span className="block text-sm font-bold text-blue-900">Use as the public sample mock test</span>
+                                    <span className="block text-xs text-blue-800">After an enquiry, prospective students can take this published paper. Only one paper can be the active sample.</span>
+                                </span>
+                            </label>
 
                             <div className="md:col-span-2">
                                 <label className="block text-xs font-bold text-slate-600 uppercase tracking-wider mb-2">

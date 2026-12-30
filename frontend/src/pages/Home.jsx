@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
     GraduationCap,
     CheckCircle2,
@@ -30,6 +30,32 @@ const CAROUSEL_REVIEWS = [
 ];
 
 const Home = () => {
+    const navigate = useNavigate();
+    const [enquiry, setEnquiry] = useState({ name: '', phone: '', message: '' });
+    const [enquiryStatus, setEnquiryStatus] = useState({ type: '', text: '' });
+    const [submittingEnquiry, setSubmittingEnquiry] = useState(false);
+
+    const handleEnquirySubmit = async (event) => {
+        event.preventDefault();
+        setSubmittingEnquiry(true);
+        setEnquiryStatus({ type: '', text: '' });
+        try {
+            const response = await fetch(`${process.env.REACT_APP_API_URL || (window.location.hostname === 'localhost' ? 'http://localhost:5000' : 'https://jclsiddhaacademy.in')}/api/user/enquiries`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(enquiry)
+            });
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.message || 'Failed to submit enquiry');
+            sessionStorage.setItem('sampleTestAccessToken', data.sampleAccessToken);
+            navigate('/sample-test');
+        } catch (error) {
+            setEnquiryStatus({ type: 'error', text: error.message || 'Unable to submit your enquiry. Please try again.' });
+        } finally {
+            setSubmittingEnquiry(false);
+        }
+    };
+
     return (
         <div className="min-h-screen bg-[#FDFCFB] font-sans text-slate-900 overflow-x-hidden">
             {/* Navigation */}
@@ -82,7 +108,7 @@ const Home = () => {
                                 Join Now <ArrowRight className="group-hover:translate-x-1 transition-transform" />
                             </Link>
                             <a href="#contact" className="bg-white text-[#0F172A] border-2 border-slate-100 px-8 py-4 rounded-2xl font-bold flex items-center justify-center gap-2 hover:border-[#0F172A] transition-all">
-                                Enquire Now
+                                Take Sample Test
                             </a>
                         </div>
                     </motion.div>
@@ -399,23 +425,28 @@ const Home = () => {
                         </div>
                     </div>
                     <div className="flex-[1.5] bg-white rounded-[3rem] p-12 shadow-2xl border border-slate-50">
-                        <form className="space-y-6">
+                        <form className="space-y-6" onSubmit={handleEnquirySubmit}>
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                                 <div className="space-y-2">
                                     <label className="text-sm font-bold text-slate-700">Name</label>
-                                    <input type="text" className="w-full bg-slate-50 border-none rounded-xl p-4 focus:ring-2 focus:ring-blue-600 transition-all outline-none" placeholder="Enter your name" />
+                                    <input type="text" required maxLength="100" value={enquiry.name} onChange={(event) => setEnquiry({ ...enquiry, name: event.target.value })} className="w-full bg-slate-50 border-none rounded-xl p-4 focus:ring-2 focus:ring-blue-600 transition-all outline-none" placeholder="Enter your name" />
                                 </div>
                                 <div className="space-y-2">
                                     <label className="text-sm font-bold text-slate-700">Phone</label>
-                                    <input type="text" className="w-full bg-slate-50 border-none rounded-xl p-4 focus:ring-2 focus:ring-blue-600 transition-all outline-none" placeholder="Enter phone number" />
+                                    <input type="tel" required maxLength="30" value={enquiry.phone} onChange={(event) => setEnquiry({ ...enquiry, phone: event.target.value })} className="w-full bg-slate-50 border-none rounded-xl p-4 focus:ring-2 focus:ring-blue-600 transition-all outline-none" placeholder="Enter phone number" />
                                 </div>
                             </div>
                             <div className="space-y-2">
                                 <label className="text-sm font-bold text-slate-700">Waitlist / Enquiry Message</label>
-                                <textarea className="w-full bg-slate-50 border-none rounded-xl p-4 focus:ring-2 focus:ring-blue-600 transition-all outline-none" rows="4" placeholder="How can we help you?"></textarea>
+                                <textarea required maxLength="2000" value={enquiry.message} onChange={(event) => setEnquiry({ ...enquiry, message: event.target.value })} className="w-full bg-slate-50 border-none rounded-xl p-4 focus:ring-2 focus:ring-blue-600 transition-all outline-none" rows="4" placeholder="How can we help you?"></textarea>
                             </div>
-                            <button className="w-full bg-[#0F172A] text-white py-5 rounded-2xl font-bold flex items-center justify-center gap-3 hover:bg-[#1e293b] shadow-xl shadow-slate-900/10 transition-all">
-                                Submit Enquiry <Send size={20} />
+                            {enquiryStatus.text && (
+                                <p role="status" className={`text-sm font-semibold ${enquiryStatus.type === 'success' ? 'text-green-700' : 'text-red-600'}`}>
+                                    {enquiryStatus.text}
+                                </p>
+                            )}
+                            <button type="submit" disabled={submittingEnquiry} className="w-full bg-[#0F172A] text-white py-5 rounded-2xl font-bold flex items-center justify-center gap-3 hover:bg-[#1e293b] shadow-xl shadow-slate-900/10 transition-all disabled:opacity-60">
+                                {submittingEnquiry ? 'Submitting...' : 'Submit Enquiry'} <Send size={20} />
                             </button>
                         </form>
                     </div>

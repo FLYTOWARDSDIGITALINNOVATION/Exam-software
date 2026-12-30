@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
     GraduationCap,
     CheckCircle2,
@@ -20,13 +20,11 @@ import {
     TrendingUp,
     Zap
 } from 'lucide-react';
-import ReviewSection from '../components/ReviewSection';
-import TestimonialsSection from '../components/TestimonialsSection';
-import StudentFeedbackSection from '../components/StudentFeedbackSection';
 
 const API_URL = process.env.REACT_APP_API_URL || (window.location.hostname === 'localhost' ? 'http://localhost:5000' : 'https://jclsiddhaacademy.in');
 
 const StudentHome = () => {
+    const navigate = useNavigate();
     const [enquiry, setEnquiry] = useState({ name: '', phone: '', message: '' });
     const [enquiryStatus, setEnquiryStatus] = useState({ type: '', text: '' });
     const [submittingEnquiry, setSubmittingEnquiry] = useState(false);
@@ -43,8 +41,9 @@ const StudentHome = () => {
             });
             const data = await response.json();
             if (!response.ok) throw new Error(data.message || 'Failed to submit enquiry');
+            sessionStorage.setItem('sampleTestAccessToken', data.sampleAccessToken);
             setEnquiry({ name: '', phone: '', message: '' });
-            setEnquiryStatus({ type: 'success', text: 'Thank you! Your enquiry has been sent.' });
+            navigate('/sample-test');
         } catch (error) {
             setEnquiryStatus({ type: 'error', text: error.message || 'Unable to submit your enquiry. Please try again.' });
         } finally {
@@ -195,7 +194,7 @@ const StudentHome = () => {
                                     href="#contact"
                                     className="bg-gradient-to-r from-[#0F172A] to-blue-900 text-white px-8 py-4 rounded-2xl font-bold flex items-center justify-center gap-2 shadow-2xl shadow-blue-900/30 hover:shadow-blue-900/50 transition-all group"
                                 >
-                                    Enquire Now
+                                    Take Sample Test
                                     <ArrowRight className="group-hover:translate-x-1 transition-transform" size={20} />
                                 </motion.a>
                                 <motion.div whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }}>
@@ -533,15 +532,6 @@ const StudentHome = () => {
                 </div>
             </section>
 
-            {/* Student Feedback Section */}
-            <StudentFeedbackSection className="bg-white" />
-
-            {/* Testimonials Section */}
-            <TestimonialsSection />
-
-            {/* Review Section */}
-            <ReviewSection />
-
             {/* Footer */}
             <footer className="relative py-12 px-6 bg-gradient-to-br from-[#0F172A] to-blue-900 text-white">
                 <div className="max-w-7xl mx-auto">
@@ -599,9 +589,5 @@ const FAQItem = ({ q, a, index }) => {
         </motion.div>
     );
 };
-
-// Removed inline ReviewSection component definition
-
-
 
 export default StudentHome;

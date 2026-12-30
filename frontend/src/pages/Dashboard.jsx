@@ -179,10 +179,10 @@ const Dashboard = () => {
       if (!catMatch) return false;
 
       // Batch match: strict isolation
-      const userBatch = user.batch || 'All';
+      const userBatches = user.batches?.length ? user.batches : (user.batch && user.batch !== 'All' ? [user.batch] : []);
       const examBatches = Array.isArray(exam.batches) ? exam.batches : (exam.batches ? [exam.batches] : []);
       const isAllBatches = examBatches.length === 0 || examBatches.includes('All');
-      const batchMatch = isAllBatches || (userBatch !== 'All' && examBatches.includes(userBatch));
+      const batchMatch = isAllBatches || userBatches.some(userBatch => examBatches.includes(userBatch));
       return batchMatch;
   });
 
@@ -205,9 +205,9 @@ const Dashboard = () => {
                   {user.category}
                 </span>
               )}
-              {user.batch && user.batch !== 'All' ? (
+              {user.batches?.length || (user.batch && user.batch !== 'All') ? (
                 <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-teal-100 text-teal-800 border border-teal-200">
-                  Batch: {user.batch}
+                  Batch: {(user.batches?.length ? user.batches : [user.batch]).join(', ')}
                 </span>
               ) : (
                 <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 border border-slate-200">
@@ -392,6 +392,11 @@ const Dashboard = () => {
                               exam.status === 'published' ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'
                             }`}>
                               {exam.status || 'published'}
+                            </span>
+                          )}
+                          {isFacultyUser && exam.isSampleTest && (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider bg-blue-100 text-blue-700">
+                              Public sample
                             </span>
                           )}
                           <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider ${
