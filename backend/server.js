@@ -12,6 +12,7 @@ const bundledSampleQuestions = require('./uploads/sample_questions.json');
 const { isVideoVisibleToStudent } = require('./videoAccess');
 const { getStudentBatches, isTestVisibleToStudent } = require('./batchAccess');
 const { calculateAttemptScore } = require('./scoreCalculation');
+const { buildTestExportWorkbook } = require('./testExport');
 
 dotenv.config();
 
@@ -215,7 +216,10 @@ const getAvailableSampleTest = async () => {
         .select('_id title description duration negativeMarking questions')
         .lean();
 
-    if (publishedTest) return publishedTest;
+    if (publishedTest) return {
+        ...publishedTest,
+        questions: publishedTest.questions.slice(0, 10)
+    };
 
     return {
         _id: BUNDLED_SAMPLE_TEST_ID,
@@ -223,7 +227,7 @@ const getAvailableSampleTest = async () => {
         description: '',
         duration: 60,
         negativeMarking: false,
-        questions: bundledSampleQuestions.questions
+        questions: bundledSampleQuestions.questions.slice(0, 10)
     };
 };
 
@@ -291,7 +295,9 @@ const Review = mongoose.model('Review', ReviewSchema);
 
 const EnquirySchema = new mongoose.Schema({
     name: { type: String, required: true, trim: true, maxlength: 100 },
+    email: { type: String, required: true, trim: true, lowercase: true, maxlength: 150 },
     phone: { type: String, required: true, trim: true, maxlength: 30 },
+    academicYear: { type: String, required: true, trim: true, maxlength: 30 },
     message: { type: String, required: true, trim: true, maxlength: 2000 }
 }, { timestamps: true });
 
@@ -598,6 +604,27 @@ app.get('/api/admin/users', verifyAdmin, async (req, res) => {
         }));
         res.json(usersWithStats);
     } catch (err) { res.status(500).json({ message: err.message }); }
+});
+
+app.get('/api/admin/data-export', verifyAdmin, async (req, res) => {
+    try {
+        const [questionBanks, attempts] = await Promise.all([
+            QuestionBank.find().sort({ title: 1 }).lean(),
+            Attempt.find()
+                .sort({ date: 1 })
+                .populate('userId', 'fullName email regNo category batch batches')
+                .populate('testId', 'title questions negativeMarking')
+                .lean()
+        ]);
+        const workbook = buildTestExportWorkbook(questionBanks, attempts);
+        const filename = `test-data-and-marks-${new Date().toISOString().slice(0, 10)}.xlsx`;
+        res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+        res.send(workbook);
+    } catch (err) {
+        console.error('Failed to export test data and marks:', err);
+        res.status(500).json({ message: 'Failed to export test data and marks' });
+    }
 });
 
 app.get('/api/admin/users/:id/progress', verifyAdmin, async (req, res) => {
@@ -1435,16 +1462,21 @@ app.post('/api/user/enquiries', async (req, res) => {
     try {
         const body = req.body || {};
         const name = typeof body.name === 'string' ? body.name.trim() : '';
+        const email = typeof body.email === 'string' ? body.email.trim() : '';
         const phone = typeof body.phone === 'string' ? body.phone.trim() : '';
+        const academicYear = typeof body.academicYear === 'string' ? body.academicYear.trim() : '';
         const message = typeof body.message === 'string' ? body.message.trim() : '';
-        if (!name || !phone || !message) {
-            return res.status(400).json({ message: 'Name, phone, and message are required' });
+        if (!name || !email || !phone || !academicYear || !message) {
+            return res.status(400).json({ message: 'Name, email, phone, academic year, and message are required' });
         }
-        if (name.length > 100 || phone.length > 30 || message.length > 2000) {
+        if (name.length > 100 || email.length > 150 || phone.length > 30 || academicYear.length > 30 || message.length > 2000) {
             return res.status(400).json({ message: 'Enquiry details exceed the allowed length' });
         }
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+            return res.status(400).json({ message: 'Please enter a valid email address' });
+        }
 
-        const enquiry = await Enquiry.create({ name, phone, message });
+        const enquiry = await Enquiry.create({ name, email, phone, academicYear, message });
         const sampleAccessToken = jwt.sign({ scope: 'sample-test' }, JWT_SECRET, { expiresIn: '1h' });
         res.status(201).json({ message: 'Enquiry submitted successfully', enquiry, sampleAccessToken });
     } catch (err) {

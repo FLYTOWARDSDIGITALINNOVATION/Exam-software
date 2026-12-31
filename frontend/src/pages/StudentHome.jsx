@@ -25,7 +25,7 @@ const API_URL = process.env.REACT_APP_API_URL || (window.location.hostname === '
 
 const StudentHome = () => {
     const navigate = useNavigate();
-    const [enquiry, setEnquiry] = useState({ name: '', phone: '', message: '' });
+    const [enquiry, setEnquiry] = useState({ name: '', email: '', phone: '', academicYear: '', message: '' });
     const [enquiryStatus, setEnquiryStatus] = useState({ type: '', text: '' });
     const [submittingEnquiry, setSubmittingEnquiry] = useState(false);
 
@@ -42,7 +42,7 @@ const StudentHome = () => {
             const data = await response.json();
             if (!response.ok) throw new Error(data.message || 'Failed to submit enquiry');
             sessionStorage.setItem('sampleTestAccessToken', data.sampleAccessToken);
-            setEnquiry({ name: '', phone: '', message: '' });
+            setEnquiry({ name: '', email: '', phone: '', academicYear: '', message: '' });
             navigate('/sample-test');
         } catch (error) {
             setEnquiryStatus({ type: 'error', text: error.message || 'Unable to submit your enquiry. Please try again.' });
@@ -504,8 +504,16 @@ const StudentHome = () => {
                                         <input type="text" required maxLength="100" value={enquiry.name} onChange={(event) => setEnquiry({ ...enquiry, name: event.target.value })} className="w-full bg-slate-50 border-2 border-transparent focus:border-blue-500 rounded-xl p-4 transition-all outline-none" placeholder="Your name" />
                                     </div>
                                     <div className="space-y-2">
+                                        <label className="text-sm font-bold text-slate-700">Mail ID</label>
+                                        <input type="email" required maxLength="150" value={enquiry.email} onChange={(event) => setEnquiry({ ...enquiry, email: event.target.value })} className="w-full bg-slate-50 border-2 border-transparent focus:border-blue-500 rounded-xl p-4 transition-all outline-none" placeholder="Your email" />
+                                    </div>
+                                    <div className="space-y-2">
                                         <label className="text-sm font-bold text-slate-700">Phone</label>
                                         <input type="tel" required maxLength="30" value={enquiry.phone} onChange={(event) => setEnquiry({ ...enquiry, phone: event.target.value })} className="w-full bg-slate-50 border-2 border-transparent focus:border-blue-500 rounded-xl p-4 transition-all outline-none" placeholder="Phone number" />
+                                    </div>
+                                    <div className="space-y-2">
+                                        <label className="text-sm font-bold text-slate-700">Academic Year</label>
+                                        <input type="text" required maxLength="30" value={enquiry.academicYear} onChange={(event) => setEnquiry({ ...enquiry, academicYear: event.target.value })} className="w-full bg-slate-50 border-2 border-transparent focus:border-blue-500 rounded-xl p-4 transition-all outline-none" placeholder="e.g. UG 2024-2025" />
                                     </div>
                                 </div>
                                 <div className="space-y-2">

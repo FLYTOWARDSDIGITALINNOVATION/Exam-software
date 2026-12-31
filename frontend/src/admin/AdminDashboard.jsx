@@ -11,7 +11,6 @@ import {
 import AdminLayout from '../components/Layout/AdminLayout';
 import EditQuestionBankModal from '../components/EditQuestionBankModal';
 import VideoManagement from './VideoManagement';
-import StudentFeedbackSection from '../components/StudentFeedbackSection';
 const API_URL = process.env.REACT_APP_API_URL || (window.location.hostname === 'localhost' ? 'http://localhost:5000' : "https://jclsiddhaacademy.in");
 
 const formatReportScore = (score) => Number(Number(score).toPrecision(12)).toString();
@@ -34,6 +33,8 @@ const AdminDashboard = () => {
     const [chartData, setChartData] = useState({ performanceDistribution: [], performanceTrend: [] });
     const [users, setUsers] = useState([]);
     const [downloadingReport, setDownloadingReport] = useState(null);
+    const [downloadingData, setDownloadingData] = useState(false);
+    const [isAdmin, setIsAdmin] = useState(false);
     const [questionBanks, setQuestionBanks] = useState([]);
     const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
     const [editingBank, setEditingBank] = useState(null);
@@ -351,6 +352,30 @@ const AdminDashboard = () => {
         }
     };
 
+    const handleDownloadAllTestData = async () => {
+        setDownloadingData(true);
+        try {
+            const token = localStorage.getItem('token');
+            const response = await axios.get(`${API_URL}/api/admin/data-export`, {
+                headers: { Authorization: `Bearer ${token}` },
+                responseType: 'blob'
+            });
+            const url = window.URL.createObjectURL(new Blob([response.data]));
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = `test-data-and-marks-${new Date().toISOString().slice(0, 10)}.xlsx`;
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            window.URL.revokeObjectURL(url);
+        } catch (err) {
+            console.error('Failed to download test data and marks:', err);
+            alert(`Failed to download test data and marks: ${err.message}`);
+        } finally {
+            setDownloadingData(false);
+        }
+    };
+
     const handleDeleteStudent = async (id) => {
         if (!window.confirm("Are you sure you want to delete this student and all their records?")) return;
         try {
@@ -461,6 +486,7 @@ const AdminDashboard = () => {
                 navigate('/login');
                 return;
             }
+            setIsAdmin(storedUser.role === 'admin');
         } catch (e) {
             navigate('/login');
             return;
@@ -723,6 +749,16 @@ return (
                 </div>
 
                 <div className="flex flex-col sm:flex-row gap-3 w-full md:w-auto">
+                    {activeTab === 'Overview' && isAdmin && (
+                        <button
+                            onClick={handleDownloadAllTestData}
+                            disabled={downloadingData}
+                            className="w-full sm:w-auto bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white px-4 py-2.5 rounded-xl font-semibold text-sm flex items-center justify-center gap-2 transition-colors shadow-lg shadow-teal-900/10"
+                        >
+                            <Download size={16} />
+                            {downloadingData ? 'Preparing export...' : 'Download all test data & marks'}
+                        </button>
+                    )}
                     {activeTab === 'Question Vault' && selectedVaultCategory && (
                         <button
                             onClick={() => setIsUploadModalOpen(true)}
@@ -747,10 +783,10 @@ return (
                     </div>
 
                     {/* Charts */}
-                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 lg:gap-12">
-                        <div>
+                    <div className="grid min-w-0 grid-cols-1 lg:grid-cols-2 gap-8 lg:gap-12">
+                        <div className="min-w-0 w-full">
                             <h3 className="text-xl font-serif font-bold text-gray-800 mb-6">Performance Distribution</h3>
-                            <div className="h-64">
+                            <div className="h-64 w-full min-w-0">
                                 <ResponsiveContainer width="100%" height="100%">
                                     <BarChart data={chartData.performanceDistribution} barSize={40}>
                                         <CartesianGrid strokeDasharray="3 3" vertical={false} />
@@ -762,9 +798,9 @@ return (
                                 </ResponsiveContainer>
                             </div>
                         </div>
-                        <div>
+                        <div className="min-w-0 w-full">
                             <h3 className="text-xl font-serif font-bold text-gray-800 mb-6">Monthly Performance Trend</h3>
-                            <div className="h-64">
+                            <div className="h-64 w-full min-w-0">
                                 <ResponsiveContainer width="100%" height="100%">
                                     <LineChart data={chartData.performanceTrend}>
                                         <CartesianGrid strokeDasharray="3 3" vertical={false} />
@@ -777,9 +813,6 @@ return (
                             </div>
                         </div>
                     </div>
-
-                    {/* Student Feedback */}
-                    <StudentFeedbackSection compact className="bg-white rounded-[2rem] border border-slate-100" />
                 </div>
             )}
 
@@ -1543,6 +1576,12 @@ return (
                                                 <div>
                                                     <p className="font-bold text-slate-900">{enquiry.name}</p>
                                                     <a href={`tel:${enquiry.phone}`} className="text-sm text-blue-700 hover:underline">{enquiry.phone}</a>
+                                                    {enquiry.email && (
+                                                        <a href={`mailto:${enquiry.email}`} className="block text-sm text-blue-700 hover:underline break-all">{enquiry.email}</a>
+                                                    )}
+                                                    {enquiry.academicYear && (
+                                                        <p className="mt-1 text-xs font-bold text-slate-500">Academic Year: {enquiry.academicYear}</p>
+                                                    )}
                                                 </div>
                                                 <time className="text-xs text-slate-400">
                                                     {new Date(enquiry.createdAt).toLocaleString()}

@@ -159,9 +159,11 @@ const AdminLayout = ({ children, activeTab, setActiveTab }) => {
 
             {/* MAIN CONTENT AREA */}
             <main className={`
-        flex-1 transition-all duration-300 
-        ${isSidebarOpen ? 'lg:ml-64' : 'lg:ml-24'} 
-        mt-16 lg:mt-0 w-full min-h-screen
+        flex-1 transition-all duration-300 min-w-0
+        ${isSidebarOpen
+                    ? 'lg:ml-64 lg:w-[calc(100%-16rem)] lg:max-w-[calc(100%-16rem)]'
+                    : 'lg:ml-24 lg:w-[calc(100%-6rem)] lg:max-w-[calc(100%-6rem)]'}
+        mt-16 lg:mt-0 min-h-screen overflow-x-hidden
       `}>
                 {children}
             </main>
